@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { age, clock } from "./age.ts";
 import { Loading } from "./Loading.tsx";
 import { rebasePrompt } from "./prompt.ts";
@@ -167,8 +167,11 @@ function Section({ g, picked }: { g: Group; picked: boolean }) {
       </button>
       {open && !empty && (
         <ul>
-          {g.items.map((it) => (
-            <Row key={it.url} it={it} g={g} />
+          {g.items.map((it, i) => (
+            <Fragment key={it.url}>
+              {startsStack(g.items, i) && <StackHead it={it} />}
+              <Row it={it} g={g} />
+            </Fragment>
           ))}
         </ul>
       )}
@@ -183,6 +186,26 @@ const ciText: Record<string, string> = {
   PENDING: "CI is running",
   EXPECTED: "CI is running",
 };
+
+const stackKey = (it: PRItem) => (it.stack ? `${it.repo}#${it.stack.number}` : "");
+
+// startsStack says if items[i] is the first PR of a stack. The server puts the
+// PRs of one stack next to each other.
+function startsStack(items: PRItem[], i: number) {
+  const k = stackKey(items[i]);
+  return k !== "" && (i === 0 || stackKey(items[i - 1]) !== k);
+}
+
+function StackHead({ it }: { it: PRItem }) {
+  return (
+    <li className="stack-head">
+      <span className="kind">📚</span>
+      <span>
+        {it.repo.split("/").pop()} stack · {it.stack!.size} PRs
+      </span>
+    </li>
+  );
+}
 
 function Row({ it, g }: { it: PRItem; g: Group }) {
   const now = Date.now();

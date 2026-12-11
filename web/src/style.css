@@ -258,9 +258,31 @@ ul {
   background: var(--hover);
 }
 
+/* A stack header and its PRs. The PRs hang from a line under the 📚. */
+.stack-head {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .row.stacked {
-  padding-left: 30px;
-  box-shadow: inset 18px 0 0 -16px var(--card-border);
+  padding-left: 50px;
+}
+
+.row.stacked::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 25px;
+  width: 2px;
+  background: var(--card-border);
 }
 
 .kind {
