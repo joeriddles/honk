@@ -245,22 +245,20 @@ ul {
 }
 
 .row {
-  border-top: 1px solid var(--line);
-}
-
-.row > a {
+  position: relative;
   display: grid;
   grid-template-columns: 24px 1fr auto 56px;
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
+  border-top: 1px solid var(--line);
 }
 
-.row > a:hover {
+.row:hover {
   background: var(--hover);
 }
 
-.row.stacked > a {
+.row.stacked {
   padding-left: 30px;
   box-shadow: inset 18px 0 0 -16px var(--card-border);
 }
@@ -284,8 +282,40 @@ ul {
   white-space: nowrap;
 }
 
-.row > a:hover .title {
+.row:hover .title {
   text-decoration: underline;
+}
+
+/* The title link covers the whole row. */
+.title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* These sit above the link, so their tooltips and the button work. */
+.kind,
+.ci,
+.age,
+.copy {
+  position: relative;
+  z-index: 1;
+}
+
+.copy {
+  padding: 2px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--hover);
 }
 
 .sub {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { age, clock } from "./age.ts";
 import { Loading } from "./Loading.tsx";
+import { rebasePrompt } from "./prompt.ts";
 
 // The JSON of GET /api/prs. It matches PRList in mcp.go.
 type PRItem = {
@@ -189,30 +190,51 @@ function Row({ it, g }: { it: PRItem; g: Group }) {
   const cls = ["row", it.stack && "stacked", it.sound === "honk" && "honk"].filter(Boolean).join(" ");
   return (
     <li className={cls}>
-      <a href={it.url} target="_blank" rel="noreferrer">
-        {/* Only an action gets an icon, so the eye goes to what needs you. */}
-        <span className="kind" title={it.action}>
-          {it.icon}
-        </span>
-        <span className="main">
-          <span className="title">{it.title}</span>
-          <span className="sub">
-            {it.action && <span className="action">{it.action}</span>}
-            <span className="repo">
-              {it.repo}#{it.number}
-              {it.stack && ` · stack ${it.stack.position}/${it.stack.size}`}
-            </span>
-            <span className="reason">{it.reason}</span>
+      {/* Only an action gets an icon, so the eye goes to what needs you. */}
+      <span className="kind" title={it.action}>
+        {it.icon}
+      </span>
+      <span className="main">
+        {/* The link covers the row. It is not around the row, because a link cannot hold the copy button. */}
+        <a className="title" href={it.url} target="_blank" rel="noreferrer">
+          {it.title}
+        </a>
+        <span className="sub">
+          {it.action && <span className="action">{it.action}</span>}
+          <span className="repo">
+            {it.repo}#{it.number}
+            {it.stack && ` · stack ${it.stack.position}/${it.stack.size}`}
           </span>
+          <span className="reason">{it.reason}</span>
         </span>
-        <span className="marks">
-          {it.approved && !g.approvedTitle && it.action !== "merge" && <span className="pill ok">✓ Approved</span>}
-          {it.ci && <span className={`ci ${it.ci.toLowerCase()}`} title={ciText[it.ci] ?? it.ci} />}
-        </span>
-        <span className={it.slow ? "age slow" : "age"} title={clock(it, !!g.incoming, now)}>
-          {a && (it.slow ? `🐢 ${a}` : a)}
-        </span>
-      </a>
+      </span>
+      <span className="marks">
+        {it.action === "fix conflict" && <CopyPrompt text={rebasePrompt(it)} />}
+        {it.approved && !g.approvedTitle && it.action !== "merge" && <span className="pill ok">✓ Approved</span>}
+        {it.ci && <span className={`ci ${it.ci.toLowerCase()}`} title={ciText[it.ci] ?? it.ci} />}
+      </span>
+      <span className={it.slow ? "age slow" : "age"} title={clock(it, !!g.incoming, now)}>
+        {a && (it.slow ? `🐢 ${a}` : a)}
+      </span>
     </li>
+  );
+}
+
+function CopyPrompt({ text }: { text: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const id = setTimeout(() => setState("idle"), 1500);
+    return () => clearTimeout(id);
+  }, [state]);
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => setState("copied"),
+      () => setState("failed"),
+    );
+  return (
+    <button className="copy" onClick={copy} title="Copy a prompt that tells an agent to rebase this PR and fix its conflicts">
+      {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy prompt"}
+    </button>
   );
 }
