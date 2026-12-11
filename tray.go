@@ -45,15 +45,21 @@ type tray struct {
 	deps  *DepReader
 	links *LinkReader
 	edits *edgeStore
+
+	updater    *Updater // nil for a dev build
+	updateItem *systray.MenuItem
+	gooseText  string // what follows the goose in the menubar, such as " 2"
+	badged     bool   // an update waits, so the goose has a badge
+	iconShown  bool
 }
 
 func runTray(s Settings) {
-	t := &tray{settings: s, seenOrgs: map[string]bool{}, refresh: make(chan struct{}, 1), polled: make(chan struct{}), deps: NewDepReader(), links: NewLinkReader(), edits: newEdgeStore(edgesPath())}
-	systray.Run(t.onReady, func() { slog.Info("quit") })
+	t := &tray{settings: s, seenOrgs: map[string]bool{}, refresh: make(chan struct{}, 1), polled: make(chan struct{}), deps: NewDepReader(), links: NewLinkReader(), edits: newEdgeStore(edgesPath()), updater: NewUpdater()}
+	systray.Run(t.onReady, t.onExit)
 }
 
 func (t *tray) onReady() {
-	systray.SetTitle("🪿")
+	t.setGoose("")
 	systray.SetTooltip("honk: PRs that wait on you")
 	initNotify()
 
@@ -92,6 +98,7 @@ func (t *tray) onReady() {
 	refresh := systray.AddMenuItem("Refresh now", "Poll GitHub now")
 	t.mute = systray.AddMenuItemCheckbox("Mute", "No sounds and no notifications", t.state.Muted)
 	t.buildSettings()
+	t.addUpdateItem()
 	quit := systray.AddMenuItem("Quit honk", "")
 
 	go func() {
@@ -122,6 +129,7 @@ func (t *tray) onReady() {
 	}()
 
 	go t.loop()
+	go t.updateLoop()
 }
 
 // openUI starts the web UI server on the first click, then opens the page
@@ -334,7 +342,7 @@ func (t *tray) alert(as []Action, reminder bool, opt Options) {
 
 func (t *tray) fail(err error) {
 	slog.Error("poll", "err", err)
-	systray.SetTitle("🪿⚠️")
+	t.setGoose("⚠️")
 	msg := err.Error()
 	if len(msg) > 80 {
 		msg = msg[:80] + "…"
@@ -400,7 +408,6 @@ func (t *tray) render(actions []Action, now time.Time) {
 	}
 
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	for i, r := range t.rows {
 		if i >= len(lines) {
 			r.url = ""
@@ -417,12 +424,12 @@ func (t *tray) render(actions []Action, now time.Time) {
 		}
 		r.item.Show()
 	}
+	t.mu.Unlock()
 
-	switch {
-	case len(in) > 0:
-		systray.SetTitle(fmt.Sprintf("🪿 %d", len(in)))
-	default:
-		systray.SetTitle("🪿")
+	if len(in) > 0 {
+		t.setGoose(fmt.Sprintf(" %d", len(in)))
+	} else {
+		t.setGoose("")
 	}
 }
 

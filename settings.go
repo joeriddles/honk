@@ -83,6 +83,7 @@ func (t *tray) buildSettings() {
 			}
 		}()
 	}
+	t.updateMenu(menu)
 }
 
 // radio adds a submenu where exactly one choice has a check mark.

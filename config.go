@@ -22,6 +22,7 @@ type Settings struct {
 	StaleDays     int      `json:"stale_days"`     // 0 keeps all PRs
 	TeamHonk      bool     `json:"team_honk"`
 	ExcludeOrgs   []string `json:"exclude_orgs"`
+	AutoUpdate    bool     `json:"auto_update"`
 }
 
 func DefaultSettings() Settings {
@@ -32,6 +33,7 @@ func DefaultSettings() Settings {
 		WorkStart:     9,
 		WorkEnd:       18,
 		StaleDays:     60,
+		AutoUpdate:    true,
 	}
 }
 

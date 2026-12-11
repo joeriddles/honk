@@ -65,8 +65,8 @@ tasks:
     cmds:
       - rm -rf {{.APP}}
       - mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
-      - CGO_ENABLED=1 GOARCH=arm64 go build -o honk-arm64 .
-      - CGO_ENABLED=1 GOARCH=amd64 go build -o honk-amd64 .
+      - CGO_ENABLED=1 GOARCH=arm64 go build -ldflags "-X main.version={{.VERSION}}" -o honk-arm64 .
+      - CGO_ENABLED=1 GOARCH=amd64 go build -ldflags "-X main.version={{.VERSION}}" -o honk-amd64 .
       - lipo -create -output {{.APP}}/Contents/MacOS/honk honk-arm64 honk-amd64
       - rm honk-arm64 honk-amd64
       - cp honk.icns {{.APP}}/Contents/Resources/honk.icns
@@ -99,6 +99,13 @@ tasks:
       - tiffutil -cathidpicheck dmg-bg.png dmg-bg@2x.png -out dmg-background.tiff
       - uvx dmgbuild -s tools/dmg.py honk honk.dmg
       - rm dmg-bg.png dmg-bg@2x.png dmg-background.tiff
+
+  # The zip of the app, for in-app updates. ditto keeps the signature intact.
+  zip:
+    deps: [app]
+    cmds:
+      - rm -f honk.app.zip
+      - ditto -c -k --keepParent {{.APP}} honk.app.zip
 
   install:
     deps: [app]
@@ -143,4 +150,4 @@ tasks:
 
   clean:
     cmds:
-      - rm -rf honk {{.APP}} honk.dmg honk.icns honk.iconset web/dist web/node_modules
+      - rm -rf honk {{.APP}} honk.app.zip honk.dmg honk.icns honk.iconset web/dist web/node_modules

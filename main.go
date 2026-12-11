@@ -1,5 +1,6 @@
 // Command honk is a menubar app that honks when a pull request waits on you.
-// It talks only to api.github.com, with your gh token or a PAT.
+// It talks only to GitHub: to api.github.com with your gh token or a PAT,
+// and to the honk releases, without a token, for updates.
 package main
 
 import (
