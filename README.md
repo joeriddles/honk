@@ -36,6 +36,8 @@ Apple does not notarize the [release](https://github.com/joeriddles/honk/release
 xattr -dr com.apple.quarantine /Applications/honk.app
 ```
 
+After that, honk updates itself. It downloads each new release in the background and checks its SHA-256. Click **Restart to update** in the menu, or quit honk to install it at the next start. Turn it off in **Settings → Update automatically**.
+
 ## The graph
 
 Click **Open Graph** in the menu.

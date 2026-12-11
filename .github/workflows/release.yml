@@ -25,7 +25,8 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: astral-sh/setup-uv@v6
       - run: task test
-      - run: task dmg VERSION=${GITHUB_REF_NAME#v}
-      - run: gh release create "$GITHUB_REF_NAME" honk.dmg --verify-tag --generate-notes
+      - run: task dmg zip VERSION=${GITHUB_REF_NAME#v}
+      # honk.app.zip is what a running honk downloads to update itself.
+      - run: gh release create "$GITHUB_REF_NAME" honk.dmg honk.app.zip --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
