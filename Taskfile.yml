@@ -62,11 +62,17 @@ tasks:
   # The binary is universal, so the app runs on Apple silicon and on Intel Macs.
   app:
     deps: [web, icon]
+    env:
+      # Without it, cgo targets the macOS of the build machine, not LSMinimumSystemVersion.
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      # The flag also changes the Go build cache key, so no cached C object keeps the old target.
+      CGO_CFLAGS: -mmacosx-version-min=12.0
+      CGO_LDFLAGS: -mmacosx-version-min=12.0
     cmds:
       - rm -rf {{.APP}}
       - mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
-      - CGO_ENABLED=1 GOARCH=arm64 go build -ldflags "-X main.version={{.VERSION}}" -o honk-arm64 .
-      - CGO_ENABLED=1 GOARCH=amd64 go build -ldflags "-X main.version={{.VERSION}}" -o honk-amd64 .
+      - CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-arm64 .
+      - CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-amd64 .
       - lipo -create -output {{.APP}}/Contents/MacOS/honk honk-arm64 honk-amd64
       - rm honk-arm64 honk-amd64
       - cp honk.icns {{.APP}}/Contents/Resources/honk.icns
