@@ -42,13 +42,15 @@ type Group = {
 };
 
 // groups puts the PRs in the order of urgency: first what waits on you, then
-// your own PRs from the closest to merge to the farthest.
+// your own PRs from the closest to merge to the farthest. Each section says
+// the next step for its PRs.
 function groups(l: PRList): Group[] {
   const other = l.your_other_prs;
+  const merge = l.your_prs.filter((it) => it.action === "merge");
   return [
     { id: "waiting", icon: "🪿", title: "Waiting on you", hint: "Someone waits on your review or answer", items: l.waiting_on_you, incoming: true },
-    { id: "yours", icon: "🐣", title: "Your PRs", hint: "You must act before they can merge", items: l.your_prs },
-    { id: "approved", icon: "✅", title: "Approved", hint: "Waits on CI or the merge", items: other.filter((it) => !it.draft && it.approved), approvedTitle: true },
+    { id: "fix", icon: "🛠️", title: "Needs a fix", hint: "Fix a conflict, the tests or the review", items: l.your_prs.filter((it) => it.action !== "merge") },
+    { id: "approved", icon: "✅", title: "Approved", hint: "Merge it, or wait on CI", items: [...merge, ...other.filter((it) => !it.draft && it.approved)], approvedTitle: true },
     { id: "review", icon: "⏳", title: "In review", hint: "Waits on reviewers", items: other.filter((it) => !it.draft && !it.approved) },
     { id: "drafts", icon: "📝", title: "Drafts", hint: "Not ready for review", items: other.filter((it) => it.draft), closed: true },
   ];
@@ -91,7 +93,8 @@ export default function App() {
   }, [load]);
 
   const gs = list ? groups(list) : [];
-  const shown = gs.filter((g) => !only || g.id === only);
+  // An old hash, such as #yours, names no section, so all sections show.
+  const shown = gs.some((g) => g.id === only) ? gs.filter((g) => g.id === only) : gs;
   const total = gs.reduce((n, g) => n + g.items.length, 0);
   return (
     <div className="app">
