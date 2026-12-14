@@ -31,7 +31,7 @@ var kindIcon = map[Kind]string{
 	KindFixConflict: "⚔️",
 	KindFixTests:    "🪳",
 	KindRespond:     "🪚",
-	KindMerge:       "🚀",
+	KindMerge:       "✅",
 }
 
 // Action is one thing you must do on one PR.
