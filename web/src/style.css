@@ -407,6 +407,10 @@ ul {
   background: var(--wait);
 }
 
+.ci.none {
+  background: none;
+}
+
 .age {
   color: var(--muted);
   font-size: 12px;
