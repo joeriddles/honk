@@ -237,7 +237,8 @@ function Row({ it, g }: { it: PRItem; g: Group }) {
       <span className="marks">
         {it.action === "fix conflict" && <CopyPrompt text={rebasePrompt(it)} />}
         {it.approved && !g.approvedTitle && it.action !== "merge" && <span className="pill ok">✓ Approved</span>}
-        {it.ci && <span className={`ci ${it.ci.toLowerCase()}`} title={ciText[it.ci] ?? it.ci} />}
+        {/* A PR without CI keeps an empty slot, so the marks of all rows line up. */}
+        {it.ci ? <span className={`ci ${it.ci.toLowerCase()}`} title={ciText[it.ci] ?? it.ci} /> : <span className="ci none" />}
       </span>
       <span className={it.slow ? "age slow" : "age"} title={clock(it, !!g.incoming, now)}>
         {a && (it.slow ? `🐢 ${a}` : a)}
