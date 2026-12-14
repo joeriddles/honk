@@ -23,6 +23,7 @@ type Settings struct {
 	TeamHonk      bool     `json:"team_honk"`
 	ExcludeOrgs   []string `json:"exclude_orgs"`
 	AutoUpdate    bool     `json:"auto_update"`
+	GroupByRepo   bool     `json:"group_by_repo"`
 }
 
 func DefaultSettings() Settings {
