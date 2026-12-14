@@ -62,7 +62,8 @@ func (t *tray) buildSettings() {
 	t.radio(menu, "Skip PRs idle for", staleChoices, s.StaleDays, true,
 		func(s *Settings, v int) { s.StaleDays = v })
 	t.orgsMenu(menu)
-	t.toggle(menu, "Honk for team reviews", s.TeamHonk, func(s *Settings, on bool) { s.TeamHonk = on })
+	t.toggle(menu, "Honk for team reviews", s.TeamHonk, true, func(s *Settings, on bool) { s.TeamHonk = on })
+	t.toggle(menu, "Group PRs by repo", s.GroupByRepo, false, func(s *Settings, on bool) { s.GroupByRepo = on })
 
 	if loginSupported() {
 		menu.AddSeparator()
@@ -116,12 +117,12 @@ func (t *tray) radio(parent *systray.MenuItem, name string, choices []choice, cu
 	}
 }
 
-func (t *tray) toggle(parent *systray.MenuItem, name string, on bool, set func(*Settings, bool)) {
+func (t *tray) toggle(parent *systray.MenuItem, name string, on, refetch bool, set func(*Settings, bool)) {
 	item := parent.AddSubMenuItemCheckbox(name, "", on)
 	go func() {
 		for range item.ClickedCh {
 			on := !item.Checked()
-			t.change(func(s *Settings) { set(s, on) }, true)
+			t.change(func(s *Settings) { set(s, on) }, refetch)
 			if on {
 				item.Check()
 			} else {
@@ -262,8 +263,8 @@ func (t *tray) renderOrgs() {
 	}
 }
 
-// change applies fn to the settings, saves them, and polls again when the
-// change affects what honk gets from GitHub.
+// change applies fn to the settings and saves them. It polls again when the
+// change affects what honk gets from GitHub, and otherwise draws the menu again.
 func (t *tray) change(fn func(*Settings), refetch bool) {
 	t.mu.Lock()
 	s := t.settings
@@ -279,6 +280,8 @@ func (t *tray) change(fn func(*Settings), refetch bool) {
 	slog.Info("settings changed", "settings", fmt.Sprintf("%+v", s))
 	if refetch {
 		t.poke()
+	} else {
+		t.rerender()
 	}
 }
 

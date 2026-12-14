@@ -70,7 +70,7 @@ func runCheck(s Settings) error {
 		return nil
 	}
 	for i, a := range actions {
-		if h := stackHeader(actions, i); h != "" {
+		if h := stackHeader(actions, i, true); h != "" {
 			fmt.Println(h)
 		}
 		sound := "chirp"

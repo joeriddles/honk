@@ -36,7 +36,7 @@ func (t *tray) updateMenu(parent *systray.MenuItem) {
 		return
 	}
 	parent.AddSeparator()
-	t.toggle(parent, "Update automatically", t.settingsNow().AutoUpdate, func(s *Settings, on bool) { s.AutoUpdate = on })
+	t.toggle(parent, "Update automatically", t.settingsNow().AutoUpdate, true, func(s *Settings, on bool) { s.AutoUpdate = on })
 	check := parent.AddSubMenuItem("Check for updates (honk "+version+")", "")
 	go func() {
 		for range check.ClickedCh {

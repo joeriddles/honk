@@ -40,6 +40,8 @@ type tray struct {
 	// The web UI reads the result of the last poll, so it shows what the menu shows.
 	snap    *Snapshot
 	pollErr error
+	actions []Action // what the menu shows, so a settings change can draw it again
+	shownAt time.Time
 	polled  chan struct{} // closed at the end of each poll
 
 	deps  *DepReader
@@ -367,41 +369,23 @@ func (t *tray) save() {
 
 type line struct{ title, url string }
 
-func (t *tray) render(actions []Action, now time.Time) {
-	var in, out []Action
-	for _, a := range actions {
-		if a.Incoming {
-			in = append(in, a)
-		} else {
-			out = append(out, a)
-		}
+// rerender draws the menu again from the actions of the last poll.
+func (t *tray) rerender() {
+	t.mu.Lock()
+	as, now := t.actions, t.shownAt
+	t.mu.Unlock()
+	if !now.IsZero() {
+		t.render(as, now)
 	}
+}
 
-	var lines []line
-	section := func(name string, as []Action) {
-		if len(as) == 0 {
-			return
-		}
-		lines = append(lines, line{title: fmt.Sprintf("%s (%d)", name, len(as))})
-		for i, a := range as {
-			indent := ""
-			if h := stackHeader(as, i); h != "" {
-				lines = append(lines, line{title: h})
-			}
-			if a.Stack.Number != 0 {
-				indent = stackIndent
-			}
-			lines = append(lines, line{
-				title: fmt.Sprintf("%s%s %s · %s#%d%s  %s%s", indent, kindIcon[a.Kind], a.Kind, shortRepo(a.Repo), a.Number, stackTag(a.Stack), clip(a.Title, 50), marks(a, now)),
-				url:   a.URL,
-			})
-		}
-	}
-	section("Waiting on you", in)
-	section("Your PRs", out)
-	if len(lines) == 0 {
-		lines = append(lines, line{title: "Nothing waits on you 🪿💤"})
-	}
+func (t *tray) render(actions []Action, now time.Time) {
+	t.mu.Lock()
+	t.actions, t.shownAt = actions, now
+	byRepo := t.settings.GroupByRepo
+	t.mu.Unlock()
+
+	lines := menuLines(actions, now, byRepo)
 	if len(lines) > rowCount {
 		extra := len(lines) - rowCount + 1
 		lines = append(lines[:rowCount-1], line{title: fmt.Sprintf("…and %d more", extra)})
@@ -426,11 +410,97 @@ func (t *tray) render(actions []Action, now time.Time) {
 	}
 	t.mu.Unlock()
 
-	if len(in) > 0 {
-		t.setGoose(fmt.Sprintf(" %d", len(in)))
+	in := 0
+	for _, a := range actions {
+		if a.Incoming {
+			in++
+		}
+	}
+	if in > 0 {
+		t.setGoose(fmt.Sprintf(" %d", in))
 	} else {
 		t.setGoose("")
 	}
+}
+
+// menuLines gives the rows of the menu. With byRepo, each section puts the
+// PRs of one repo under a repo header, and the rows drop the repo name.
+func menuLines(actions []Action, now time.Time, byRepo bool) []line {
+	var in, out []Action
+	for _, a := range actions {
+		if a.Incoming {
+			in = append(in, a)
+		} else {
+			out = append(out, a)
+		}
+	}
+
+	var lines []line
+	section := func(name string, as []Action) {
+		if len(as) == 0 {
+			return
+		}
+		lines = append(lines, line{title: fmt.Sprintf("%s (%d)", name, len(as))})
+		if !byRepo {
+			lines = append(lines, prLines(as, now, "", true)...)
+			return
+		}
+		for _, g := range groupByRepo(as) {
+			n := "PR"
+			if len(g) > 1 {
+				n = "PRs"
+			}
+			lines = append(lines, line{title: fmt.Sprintf("📁 %s · %d %s", shortRepo(g[0].Repo), len(g), n)})
+			lines = append(lines, prLines(g, now, repoIndent, false)...)
+		}
+	}
+	section("Waiting on you", in)
+	section("Your PRs", out)
+	if len(lines) == 0 {
+		lines = append(lines, line{title: "Nothing waits on you 🪿💤"})
+	}
+	return lines
+}
+
+// prLines gives a row for each PR in as, and a header before each stack.
+// indent goes before every line. showRepo puts the repo name in the rows.
+func prLines(as []Action, now time.Time, indent string, showRepo bool) []line {
+	var lines []line
+	for i, a := range as {
+		if h := stackHeader(as, i, showRepo); h != "" {
+			lines = append(lines, line{title: indent + h})
+		}
+		pad := indent
+		if a.Stack.Number != 0 {
+			pad += stackIndent
+		}
+		repo := ""
+		if showRepo {
+			repo = shortRepo(a.Repo)
+		}
+		lines = append(lines, line{
+			title: fmt.Sprintf("%s%s %s · %s#%d%s  %s%s", pad, kindIcon[a.Kind], a.Kind, repo, a.Number, stackTag(a.Stack), clip(a.Title, 50), marks(a, now)),
+			url:   a.URL,
+		})
+	}
+	return lines
+}
+
+// groupByRepo splits as into one group for each repo. The groups keep the
+// order of the first PR of each repo, and the PRs keep their order.
+func groupByRepo(as []Action) [][]Action {
+	var groups [][]Action
+	at := map[string]int{}
+	for _, a := range as {
+		i, ok := at[a.Repo]
+		if !ok {
+			i = len(groups)
+			at[a.Repo] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], a)
+	}
+	return groups
 }
 
 // marks gives the signs at the end of a menu row: ✅ when the PR is
@@ -446,17 +516,24 @@ func marks(a Action, now time.Time) string {
 	return m
 }
 
-// stackIndent moves the PRs of a stack to the right of their stack header.
+// stackIndent moves the PRs of a stack to the right of their stack header,
+// and repoIndent moves the PRs of a repo to the right of their repo header.
 // The menu font is proportional, so em spaces give a clear indent.
-const stackIndent = "\u2003\u2003"
+const (
+	stackIndent = "\u2003\u2003"
+	repoIndent  = "\u2003\u2003"
+)
 
 // stackHeader gives the header line for the stack that starts at as[i], or ""
-// when as[i] is not the first PR of a stack.
-func stackHeader(as []Action, i int) string {
+// when as[i] is not the first PR of a stack. showRepo puts the repo name in it.
+func stackHeader(as []Action, i int, showRepo bool) string {
 	a := as[i]
 	k := a.Stack.Key(a.Repo)
 	if k == "" || (i > 0 && as[i-1].Stack.Key(as[i-1].Repo) == k) {
 		return ""
+	}
+	if !showRepo {
+		return fmt.Sprintf("📚 stack · %d PRs", a.Stack.Size)
 	}
 	return fmt.Sprintf("📚 %s stack · %d PRs", shortRepo(a.Repo), a.Stack.Size)
 }
