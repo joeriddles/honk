@@ -116,7 +116,7 @@ function Form({ view, nats, change, save }: FormProps) {
       </Group>
 
       <Group title="Orgs" note="honk checks the PRs in the orgs that are on. The list shows each org that honk saw since it started.">
-        {view.orgs.length === 0 && <p className="row-empty">No orgs yet. honk lists them after its first check of GitHub.</p>}
+        {view.orgs.length === 0 && <p className="setting-empty">No orgs yet. honk lists them after its first check of GitHub.</p>}
         {view.orgs.map((org) => (
           <Row key={org} label={org}>
             <Switch
@@ -182,7 +182,7 @@ function Form({ view, nats, change, save }: FormProps) {
               Pair a phone…
             </a>
           ) : (
-            <span className="row-note">Set up NATS first</span>
+            <span className="setting-note">Set up NATS first</span>
           )}
         </Row>
       </Group>
@@ -257,12 +257,12 @@ function Group({ title, note, children }: { title: string; note?: string; childr
 
 function Row({ label, note, off, bad, children }: { label: string; note?: string; off?: boolean; bad?: boolean; children: ReactNode }) {
   return (
-    <div className={off ? "row off" : "row"}>
-      <div className="row-text">
-        <div className="row-label">{label}</div>
-        {note && <div className={bad ? "row-note bad" : "row-note"}>{note}</div>}
+    <div className={off ? "setting off" : "setting"}>
+      <div className="setting-text">
+        <div className="setting-label">{label}</div>
+        {note && <div className={bad ? "setting-note bad" : "setting-note"}>{note}</div>}
       </div>
-      <div className="row-control">{children}</div>
+      <div className="setting-control">{children}</div>
     </div>
   );
 }

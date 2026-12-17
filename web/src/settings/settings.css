@@ -48,7 +48,7 @@
   background: var(--card);
 }
 
-.row {
+.setting {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -57,42 +57,42 @@
   box-sizing: border-box;
 }
 
-.row + .row {
+.setting + .setting {
   border-top: 1px solid var(--line);
 }
 
-.row.off .row-text {
+.setting.off .setting-text {
   opacity: 0.5;
 }
 
-.row-text {
+.setting-text {
   flex: 1;
   min-width: 0;
 }
 
-.row-label {
+.setting-label {
   font-size: 14px;
 }
 
-.row-note {
+.setting-note {
   margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.35;
 }
 
-.row-note.bad {
+.setting-note.bad {
   color: var(--bad);
 }
 
-.row-empty {
+.setting-empty {
   margin: 0;
   padding: 12px 14px;
   color: var(--muted);
   font-size: 13px;
 }
 
-.row-control {
+.setting-control {
   display: flex;
   align-items: center;
   flex: none;
