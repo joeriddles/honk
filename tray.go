@@ -25,13 +25,16 @@ type tray struct {
 	state  *State
 	sounds *Sounds
 	link   *natsLink
+	pair   *pairer
+	phones [phoneSlots]*phoneSlot
 
-	mu       sync.Mutex
-	settings Settings
-	rows     [rowCount]*row
-	seenOrgs map[string]bool // every org seen since start, for the Skip orgs menu
-	orgsSub  *systray.MenuItem
-	orgRows  [orgSlots]*orgSlot
+	mu        sync.Mutex
+	settings  Settings
+	rows      [rowCount]*row
+	seenOrgs  map[string]bool // every org seen since start, for the Skip orgs menu
+	orgsSub   *systray.MenuItem
+	phonesSub *systray.MenuItem
+	orgRows   [orgSlots]*orgSlot
 
 	status  *systray.MenuItem
 	mute    *systray.MenuItem
@@ -73,7 +76,9 @@ func (t *tray) onReady() {
 	if t.sounds, err = WriteSounds(); err != nil {
 		slog.Warn("write sounds", "err", err)
 	}
-	t.link = startLink(newDeviceStore(devicesPath()))
+	store := newDeviceStore(devicesPath())
+	t.link = startLink(store)
+	t.pair = newPairer(t.link, store, t.renderPhones)
 
 	for i := range t.rows {
 		r := &row{item: systray.AddMenuItem("", "")}
@@ -140,7 +145,7 @@ func (t *tray) onReady() {
 // at path. Both pages share the server, so they share one origin.
 func (t *tray) openUI(path string) {
 	if t.uiURL == "" {
-		u, err := startUI(t.prList, t.graphInput, t.edits)
+		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair)
 		if err != nil {
 			slog.Warn("start ui", "err", err)
 			return

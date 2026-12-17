@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { encodePayload, parsePayload, toBase64Url, type PairingPayload } from "./payload.ts";
 
@@ -46,4 +47,11 @@ test("ws is fine for the local machine only", () => {
     assert.equal(parsePayload(encodePayload({ ...good(), u })).u, u);
   }
   assert.equal(parsePayload(encodePayload({ ...good(), d: "a".repeat(64) })).d.length, 64);
+});
+
+// The Go side tests the same file, so the two sides agree on the code.
+test("parsePayload reads the code that the Mac makes", () => {
+  const vector = JSON.parse(readFileSync(new URL("../../../testdata/pairing-vector.json", import.meta.url), "utf8"));
+  assert.deepEqual(parsePayload(vector.code), vector.payload);
+  assert.equal(encodePayload(vector.payload), vector.code);
 });

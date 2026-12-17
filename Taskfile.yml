@@ -16,8 +16,8 @@ tasks:
   # The web UI is a React app in web/. Go embeds its build, web/dist.
   web:
     dir: web
-    sources: [src/**/*, index.html, graph.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, tsconfig.test.json]
-    generates: [dist/index.html, dist/graph.html]
+    sources: [src/**/*, index.html, graph.html, pair.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, tsconfig.test.json]
+    generates: [dist/index.html, dist/graph.html, dist/pair.html]
     cmds:
       - npm ci
       - npm run build

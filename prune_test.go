@@ -138,7 +138,7 @@ func TestPruneEditsDropsUnusedSeen(t *testing.T) {
 
 func TestEdgeStorePrune(t *testing.T) {
 	store := testStore(t)
-	h := uiHandler(testHost, nil, graphFixture, store)
+	h := uiHandler(testHost, nil, graphFixture, store, nil)
 	if w := post(t, h, `{"op":"add_edge","from":"nex/lib#3","to":"nex/app#7"}`); w.Code != 200 {
 		t.Fatalf("status %d", w.Code)
 	}

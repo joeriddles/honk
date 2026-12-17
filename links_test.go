@@ -339,7 +339,7 @@ func TestGraphBodyEdgeMerge(t *testing.T) {
 }
 
 func TestHideBodyEdge(t *testing.T) {
-	h := uiHandler(testHost, nil, graphFixture, testStore(t))
+	h := uiHandler(testHost, nil, graphFixture, testStore(t), nil)
 	if w := post(t, h, `{"op":"hide_edge","from":"nex/lib#3","to":"nex/app#7","kind":"body"}`); w.Code != 200 {
 		t.Errorf("hide body edge: %d %s", w.Code, w.Body)
 	}

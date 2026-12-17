@@ -1,0 +1,46 @@
+.pair {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 3rem;
+  line-height: 1.45;
+}
+.pair section {
+  margin-top: 2rem;
+}
+.pair h2 {
+  font-size: 1.1rem;
+}
+.pair .qr {
+  display: block;
+  width: 16rem;
+  max-width: 100%;
+  margin: 1rem 0;
+  border-radius: 8px;
+}
+.pair .code {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.5rem 0;
+  font: 0.75rem ui-monospace, monospace;
+  word-break: break-all;
+  user-select: all;
+}
+.pair button {
+  font: inherit;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: inherit;
+  cursor: pointer;
+}
+.pair .muted {
+  color: var(--muted);
+}
+.pair .ok {
+  color: var(--ok);
+}
+.pair .bad {
+  color: var(--bad);
+}

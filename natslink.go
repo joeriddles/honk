@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -18,10 +19,44 @@ import (
 // Device keys keep the messages safe, not the creds.
 type natsAccount struct {
 	URL   string
+	WS    string // the WebSocket URL for phones; empty means derive it from URL
 	Creds []byte
 }
 
 func (a natsAccount) ok() bool { return a.URL != "" && len(a.Creds) > 0 }
+
+// wsURL gives the NATS WebSocket URL for phones, or "" when honk cannot tell.
+// A tls:// URL maps to wss:// on port 443, where Synadia Cloud serves
+// WebSockets. A nats:// URL has no known WebSocket port, so it needs WS.
+func (a natsAccount) wsURL() string {
+	if a.WS != "" {
+		return a.WS
+	}
+	u, err := url.Parse(a.URL)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	switch u.Scheme {
+	case "ws", "wss":
+		return a.URL
+	case "tls":
+		return "wss://" + u.Hostname()
+	}
+	return ""
+}
+
+// parseNATSURL reads the content of natscreds/honk.url: the server URL,
+// then, after white space, an optional WebSocket URL.
+func parseNATSURL(raw string) (serverURL, ws string) {
+	f := strings.Fields(raw)
+	if len(f) > 0 {
+		serverURL = f[0]
+	}
+	if len(f) > 1 {
+		ws = f[1]
+	}
+	return
+}
 
 // linkVersion is the v field of every envelope.
 const linkVersion = 1

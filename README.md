@@ -49,7 +49,7 @@ Click **Open Graph** in the menu.
 
 ## The phone link
 
-A build can carry the shared NATS account for the phone PWA. Put the user creds in `natscreds/honk.creds` and the server URL in `natscreds/honk.url`. Neither file is in git. Then build with the `natscreds` tag:
+A build can carry the shared NATS account for the phone PWA. Put the user creds in `natscreds/honk.creds` and the server URL in `natscreds/honk.url`. Neither file is in git. A `tls://` URL gives the phone the `wss://` address on port 443. For another WebSocket address, add it after the URL in `honk.url`, separated by a space. Then build with the `natscreds` tag:
 
 ```bash
 go build -tags natscreds -o honk .
