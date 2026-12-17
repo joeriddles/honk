@@ -15,7 +15,7 @@ honk lives in your Mac’s menu bar or Linux system tray and watches your GitHub
 | <img src="docs/honk.webp" width="145" alt="A goose honking"><br>**Honk** | Someone asked for a review, requested another look, or @mentioned you on a PR. |
 | <img src="docs/peep.webp" width="145" alt="A gosling peeping"><br>**Peep** | One of your PRs has failing checks, a merge conflict, or requested changes. You’ll also get a peep when it’s ready to merge. |
 
-In **Settings**, pick the days and hours you want reminders. Set **Remind me every** to **Never** if once is enough.
+In **Settings…**, pick the days and hours you want reminders. Set **Remind me every** to **Never** if once is enough.
 
 https://github.com/user-attachments/assets/a00eff36-ebc2-4ee6-a85a-a2f29b8b9e29
 
@@ -43,7 +43,7 @@ xattr -dr com.apple.quarantine /Applications/honk.app
 <details>
 <summary>When does honk update?</summary>
 
-Choose **Restart to update** or wait until you next launch honk. To opt out, uncheck **Settings → Update automatically**.
+Choose **Restart to update** or wait until you next launch honk. To opt out, turn off **Update automatically** in **Settings…**.
 
 </details>
 
@@ -85,7 +85,7 @@ Choose **Open UI** to see your PRs in the browser, or **Open Graph** to trace de
 
 The phone link runs over a shared NATS account on Synadia Cloud. Each user has their own NATS user, and a user can publish and subscribe only under `honk.u.<name>.>`. Ask whoever runs your honk NATS account for a user. They send you a creds file. A user name uses lowercase letters, digits and `-`.
 
-Import the file in **Settings → NATS…**. Pick the file or paste its content. honk keeps the creds in the macOS Keychain, and not in `config.json`. The server defaults to `tls://connect.ngs.global`. Change it on the same page. honk gives the phone the `wss://` address of that server.
+In **Settings…**, click **Set up…** next to **NATS**, then import the file. Pick the file or paste its content. honk keeps the creds in the macOS Keychain, and not in `config.json`. The server defaults to `tls://connect.ngs.global`. Change it on the same page. honk gives the phone the `wss://` address of that server.
 
 **Remove creds** closes the link. A new import reconnects it. A phone that paired under another user must pair again.
 

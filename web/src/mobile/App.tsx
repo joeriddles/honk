@@ -187,7 +187,7 @@ export function App() {
       {step === "scan" && (
         <>
           <p>
-            Ready to pair. On your Mac, choose Settings, Pair a Phone, then New code. Scan the second QR code. The Mac also shows the
+            Ready to pair. On your Mac, choose Settings…, click Pair a phone…, then New code. Scan the second QR code. The Mac also shows the
             code as text next to the QR. Copy it there and it reaches this phone through Universal Clipboard. Then paste it here.
           </p>
           {!pending && !typing && (

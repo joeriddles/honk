@@ -56,7 +56,7 @@ export default function PairApp() {
         <h1>Pair a phone</h1>
         <p>
           honk has no NATS creds, so it cannot pair a phone. Import your creds file in{" "}
-          <a href="/nats">Settings, NATS</a>. Ask whoever runs your honk NATS account for a user.
+          <a href="/nats">NATS</a> settings. Ask whoever runs your honk NATS account for a user.
         </p>
       </main>
     );
@@ -90,7 +90,7 @@ export default function PairApp() {
         )}
         {code !== "" && status.state === "done" && (
           <p className="ok">
-            Done. Paired {status.name || "the phone"}. You can unpair it in Settings, Paired Phones. Unpairing removes the phone from honk but does not revoke the NATS user.
+            Done. Paired {status.name || "the phone"}. You can unpair it in <a href="/settings">Settings</a>, Phones. Unpairing removes the phone from honk but does not revoke the NATS user.
           </p>
         )}
         {code !== "" && status.state === "expired" && <p className="bad">The code ran out. Press New code.</p>}

@@ -1,0 +1,214 @@
+.saved {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  transition: opacity 0.3s ease-out;
+}
+
+.saved.is-saved {
+  color: var(--ok);
+}
+
+.saved:empty {
+  opacity: 0;
+}
+
+.settings-loading {
+  margin: 24px;
+  color: var(--muted);
+}
+
+.settings {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 24px 64px;
+}
+
+.group {
+  margin-top: 24px;
+}
+
+.group h2 {
+  margin: 0 0 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.group-note {
+  margin: 0 12px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.card {
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.row.off .row-text {
+  opacity: 0.5;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-label {
+  font-size: 14px;
+}
+
+.row-note {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.row-note.bad {
+  color: var(--bad);
+}
+
+.row-empty {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.row-control {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.settings select,
+.settings .button {
+  padding: 4px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.settings .button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.settings select:disabled,
+.settings .button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.hours {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.hours span {
+  color: var(--muted);
+}
+
+/* The day buttons */
+
+.days {
+  display: flex;
+  gap: 4px;
+}
+
+.day {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+
+.day.on {
+  border-color: var(--honk);
+  background: var(--honk);
+  color: white;
+  font-weight: 600;
+}
+
+.day:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* The switch */
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  cursor: pointer;
+  transition: background-color 0.2s ease-out;
+}
+
+.switch.on {
+  background: var(--honk);
+}
+
+.switch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: transform 0.2s ease-out;
+}
+
+.switch.on .knob {
+  transform: translateX(16px);
+}
+
+.switch:focus-visible,
+.day:focus-visible {
+  outline: 2px solid var(--honk);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch .knob,
+  .day,
+  .saved {
+    transition: none;
+  }
+}

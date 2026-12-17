@@ -21,7 +21,7 @@ func testStore(t *testing.T) *edgeStore {
 }
 
 func TestUIRefusesOtherHosts(t *testing.T) {
-	h := uiHandler(testHost, nil, nil, testStore(t), nil, nil)
+	h := uiHandler(testHost, nil, nil, testStore(t), nil, nil, nil)
 	for host, want := range map[string]int{
 		testHost:            http.StatusOK,
 		"evil.example:1234": http.StatusForbidden,
@@ -37,7 +37,7 @@ func TestUIRefusesOtherHosts(t *testing.T) {
 }
 
 func TestUIServesGraphPage(t *testing.T) {
-	h := uiHandler(testHost, nil, nil, testStore(t), nil, nil)
+	h := uiHandler(testHost, nil, nil, testStore(t), nil, nil, nil)
 	want, err := webDist.ReadFile("web/dist/graph.html")
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func post(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder 
 }
 
 func TestGraphShape(t *testing.T) {
-	h := uiHandler(testHost, nil, graphFixture, testStore(t), nil, nil)
+	h := uiHandler(testHost, nil, graphFixture, testStore(t), nil, nil, nil)
 	for _, body := range []string{
 		`{"op":"add_edge","from":"Nex/Lib","to":"nex/app"}`,
 		`{"op":"hide_edge","from":"nex/lib#3","to":"nex/app#7","kind":"likely"}`,
@@ -283,7 +283,7 @@ func TestGraphBeforePoll(t *testing.T) {
 		{nil, ""},
 		{errors.New("bad credentials"), "bad credentials"},
 	} {
-		h := uiHandler(testHost, nil, func() graphInput { return graphInput{Err: tc.err} }, testStore(t), nil, nil)
+		h := uiHandler(testHost, nil, func() graphInput { return graphInput{Err: tc.err} }, testStore(t), nil, nil, nil)
 		w := do(t, h, "GET", "/api/graph", "", nil)
 		if w.Code != http.StatusServiceUnavailable {
 			t.Errorf("status %d, want 503", w.Code)
@@ -300,7 +300,7 @@ func TestGraphKeepsSnapshotAfterFailedPoll(t *testing.T) {
 		in := graphFixture()
 		in.Err = errors.New("timeout")
 		return in
-	}, testStore(t), nil, nil)
+	}, testStore(t), nil, nil, nil)
 	if w := do(t, h, "GET", "/api/graph", "", nil); w.Code != http.StatusOK {
 		t.Errorf("status %d, want 200", w.Code)
 	}
@@ -308,7 +308,7 @@ func TestGraphKeepsSnapshotAfterFailedPoll(t *testing.T) {
 
 func TestGraphEdits(t *testing.T) {
 	store := testStore(t)
-	h := uiHandler(testHost, nil, graphFixture, store, nil, nil)
+	h := uiHandler(testHost, nil, graphFixture, store, nil, nil, nil)
 	steps := []struct {
 		body  string
 		check func(EdgeEdits) bool
@@ -369,7 +369,7 @@ func TestGraphEdits(t *testing.T) {
 }
 
 func TestGraphEditRefusals(t *testing.T) {
-	h := uiHandler(testHost, nil, graphFixture, testStore(t), nil, nil)
+	h := uiHandler(testHost, nil, graphFixture, testStore(t), nil, nil, nil)
 	good := `{"op":"reset_places"}`
 	ct := "application/json"
 	self := "http://" + testHost
@@ -422,7 +422,7 @@ func TestGraphEditKeepsBadFile(t *testing.T) {
 	if err := os.WriteFile(store.path, []byte("{oops"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := uiHandler(testHost, nil, graphFixture, store, nil, nil)
+	h := uiHandler(testHost, nil, graphFixture, store, nil, nil, nil)
 	if w := post(t, h, `{"op":"reset_places"}`); w.Code != http.StatusInternalServerError {
 		t.Errorf("status %d, want 500", w.Code)
 	}
@@ -436,7 +436,7 @@ func TestGraphEditKeepsBadFile(t *testing.T) {
 
 func TestGraphEditsAtOnce(t *testing.T) {
 	store := testStore(t)
-	h := uiHandler(testHost, nil, graphFixture, store, nil, nil)
+	h := uiHandler(testHost, nil, graphFixture, store, nil, nil, nil)
 	const n = 20
 	var wg sync.WaitGroup
 	for i := range n {
@@ -496,7 +496,7 @@ func TestGraphReading(t *testing.T) {
 			in := graphFixture()
 			in.Reading = reading
 			return in
-		}, testStore(t), nil, nil)
+		}, testStore(t), nil, nil, nil)
 		w := do(t, h, "GET", "/api/graph", "", nil)
 		var g struct {
 			Reading *bool `json:"reading"`

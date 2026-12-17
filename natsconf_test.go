@@ -365,7 +365,7 @@ func mustCreds(t *testing.T, creds []byte) natsAccount {
 }
 
 func TestUIServesNatsPage(t *testing.T) {
-	h := uiHandler(testHost, nil, nil, testStore(t), nil, newNatsConfig(&memStore{}, defaultNATSURL, nil))
+	h := uiHandler(testHost, nil, nil, testStore(t), nil, newNatsConfig(&memStore{}, defaultNATSURL, nil), nil)
 	want, err := webDist.ReadFile("web/dist/nats.html")
 	if err != nil {
 		t.Fatal(err)

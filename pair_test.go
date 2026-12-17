@@ -53,7 +53,7 @@ func newPairEnv(t *testing.T) pairEnv {
 		p.cancelLocked()
 		p.mu.Unlock()
 	})
-	return pairEnv{p: p, phone: phone, h: uiHandler(testHost, nil, nil, testStore(t), p, nil), store: store, changes: n}
+	return pairEnv{p: p, phone: phone, h: uiHandler(testHost, nil, nil, testStore(t), p, nil, nil), store: store, changes: n}
 }
 
 func (e pairEnv) newCode(t *testing.T) pairPayload {
@@ -398,7 +398,7 @@ func TestPairWipesTheXkeyWhenTheCodeEnds(t *testing.T) {
 func TestPairWithoutAccount(t *testing.T) {
 	store := newDeviceStore(filepath.Join(t.TempDir(), "devices.json"))
 	p := newPairer(newNatsLink(natsAccount{}), store, func() {})
-	h := uiHandler(testHost, nil, nil, testStore(t), p, nil)
+	h := uiHandler(testHost, nil, nil, testStore(t), p, nil, nil)
 	w := do(t, h, "POST", "/api/pair", "", map[string]string{"Origin": "http://" + testHost})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "no NATS creds") {
 		t.Fatalf("POST: %d %s", w.Code, w.Body)

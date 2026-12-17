@@ -30,32 +30,6 @@ func (t *tray) addUpdateItem() {
 	}()
 }
 
-// updateMenu adds the update rows to the Settings menu.
-func (t *tray) updateMenu(parent *systray.MenuItem) {
-	if t.updater == nil {
-		return
-	}
-	parent.AddSeparator()
-	t.toggle(parent, "Update automatically", t.settingsNow().AutoUpdate, true, func(s *Settings, on bool) { s.AutoUpdate = on })
-	check := parent.AddSubMenuItem("Check for updates (honk "+version+")", "")
-	go func() {
-		for range check.ClickedCh {
-			check.SetTitle("Checking for updates…")
-			check.Disable()
-			next, err := t.checkUpdate()
-			switch {
-			case err != nil:
-				check.SetTitle("Cannot check for updates. Try again")
-			case next == "":
-				check.SetTitle("honk " + version + " is the latest")
-			default:
-				check.SetTitle("Check for updates (honk " + version + ")")
-			}
-			check.Enable()
-		}
-	}()
-}
-
 // updateLoop checks for an update soon after start, then every few hours,
 // while Update automatically is on.
 func (t *tray) updateLoop() {

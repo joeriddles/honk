@@ -29,15 +29,11 @@ type tray struct {
 	pair   *pairer
 	push   *pusher
 	lists  *lister
-	phones [phoneSlots]*phoneSlot
 
-	mu        sync.Mutex
-	settings  Settings
-	rows      [rowCount]*row
-	seenOrgs  map[string]bool // every org seen since start, for the Skip orgs menu
-	orgsSub   *systray.MenuItem
-	phonesSub *systray.MenuItem
-	orgRows   [orgSlots]*orgSlot
+	mu       sync.Mutex
+	settings Settings
+	rows     [rowCount]*row
+	seenOrgs map[string]bool // every org seen since start, for the Skip orgs list
 
 	status  *systray.MenuItem
 	mute    *systray.MenuItem
@@ -86,21 +82,15 @@ func (t *tray) onReady() {
 	})
 	t.link = startLink(store, natsAccount{URL: t.settings.NATSURL})
 	t.nats.link = t.link
-	t.lists = newLister(t.link, store, t.listSnapshot, t.renderPhones)
+	t.lists = newLister(t.link, store, t.listSnapshot, nil)
 	t.lists.pollNow = t.pollNow
-	t.pair = newPairer(t.link, store, func() {
-		t.renderPhones()
-		t.lists.Sync()
-	})
+	t.pair = newPairer(t.link, store, t.lists.Sync)
 	t.nats.reset = func() {
 		t.pair.Reset()
 		t.lists.Reset()
 	}
-	t.nats.changed = func() {
-		t.renderPhones()
-		t.lists.Sync()
-	}
-	t.push = newPusher(store, t.renderPhones)
+	t.nats.changed = t.lists.Sync
+	t.push = newPusher(store, nil)
 	t.lists.Sync()
 
 	for i := range t.rows {
@@ -129,7 +119,7 @@ func (t *tray) onReady() {
 	openGraph := systray.AddMenuItem("Open Graph", "Show how your PRs depend on each other")
 	refresh := systray.AddMenuItem("Refresh now", "Poll GitHub now")
 	t.mute = systray.AddMenuItemCheckbox("Mute", "No sounds and no notifications", t.state.Muted)
-	t.buildSettings()
+	settings := systray.AddMenuItem("Settings…", "Change the settings in the browser")
 	t.addUpdateItem()
 	quit := systray.AddMenuItem("Quit honk", "")
 
@@ -142,6 +132,8 @@ func (t *tray) onReady() {
 				t.openUI("graph")
 			case <-refresh.ClickedCh:
 				t.poke()
+			case <-settings.ClickedCh:
+				t.openUI("settings")
 			case <-t.mute.ClickedCh:
 				t.mu.Lock()
 				t.state.Muted = !t.state.Muted
@@ -171,7 +163,7 @@ func (t *tray) onReady() {
 // at path. Both pages share the server, so they share one origin.
 func (t *tray) openUI(path string) {
 	if t.uiURL == "" {
-		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats)
+		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats, t)
 		if err != nil {
 			slog.Warn("start ui", "err", err)
 			return
@@ -331,7 +323,6 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 	slog.Info("poll", "user", snap.Me, "actions", len(actions), "new", len(fresh), "remind", remind, "rate_left", snap.RateRemaining)
 	t.render(actions, now)
 	go t.lists.Publish()
-	t.renderOrgs()
 	t.status.SetTitle(fmt.Sprintf("@%s · checked %s", snap.Me, now.Format("15:04")))
 	go t.readDeps(githubDeps{c}, snap)
 	go t.readLinks(githubDeps{c}, snap)
