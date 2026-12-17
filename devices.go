@@ -72,6 +72,10 @@ type Device struct {
 	Key      secret           `json:"key"` // AES-256-GCM, for NATS messages
 	Subject  string           `json:"subject"`
 	Push     PushSubscription `json:"push"`
+
+	// NeedsRepair is set when the push service says the subscription is
+	// gone. honk sends no more pushes to the device until it pairs again.
+	NeedsRepair bool `json:"needs_repair,omitempty"`
 }
 
 type devicesFile struct {
@@ -98,6 +102,8 @@ type diskDevice struct {
 	Key      []byte           `json:"key"`
 	Subject  string           `json:"subject"`
 	Push     PushSubscription `json:"push"`
+
+	NeedsRepair bool `json:"needs_repair,omitempty"`
 }
 
 func (f devicesFile) disk() diskFile {
@@ -106,7 +112,7 @@ func (f devicesFile) disk() diskFile {
 		d.VAPID = &diskVAPID{Public: f.VAPID.Public, Private: f.VAPID.Private}
 	}
 	for _, x := range f.Devices {
-		d.Devices = append(d.Devices, diskDevice{x.ID, x.Name, x.PairedAt, x.Key, x.Subject, x.Push})
+		d.Devices = append(d.Devices, diskDevice{x.ID, x.Name, x.PairedAt, x.Key, x.Subject, x.Push, x.NeedsRepair})
 	}
 	return d
 }
@@ -117,7 +123,7 @@ func (d diskFile) mem() devicesFile {
 		f.VAPID = &VAPID{Public: d.VAPID.Public, Private: d.VAPID.Private}
 	}
 	for _, x := range d.Devices {
-		f.Devices = append(f.Devices, Device{x.ID, x.Name, x.PairedAt, x.Key, x.Subject, x.Push})
+		f.Devices = append(f.Devices, Device{x.ID, x.Name, x.PairedAt, x.Key, x.Subject, x.Push, x.NeedsRepair})
 	}
 	return f
 }
@@ -246,6 +252,23 @@ func (s *deviceStore) Remove(id string) (bool, error) {
 	if len(f.Devices) == n {
 		return false, nil
 	}
+	return true, s.save(f)
+}
+
+// MarkNeedsRepair flags the device whose push subscription is gone. It
+// reports if the flag changed.
+func (s *deviceStore) MarkNeedsRepair(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(f.Devices, func(o Device) bool { return o.ID == id })
+	if i < 0 || f.Devices[i].NeedsRepair {
+		return false, nil
+	}
+	f.Devices[i].NeedsRepair = true
 	return true, s.save(f)
 }
 

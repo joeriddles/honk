@@ -26,6 +26,7 @@ type tray struct {
 	sounds *Sounds
 	link   *natsLink
 	pair   *pairer
+	push   *pusher
 	phones [phoneSlots]*phoneSlot
 
 	mu        sync.Mutex
@@ -79,6 +80,7 @@ func (t *tray) onReady() {
 	store := newDeviceStore(devicesPath())
 	t.link = startLink(store)
 	t.pair = newPairer(t.link, store, t.renderPhones)
+	t.push = newPusher(store, t.renderPhones)
 
 	for i := range t.rows {
 		r := &row{item: systray.AddMenuItem("", "")}
@@ -278,9 +280,9 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 	switch {
 	case muted:
 	case len(fresh) > 0:
-		t.alert(fresh, false, s.Options())
+		t.alert(fresh, len(actions), false, s.Options())
 	case remind:
-		t.alert(actions, true, s.Options())
+		t.alert(actions, len(actions), true, s.Options())
 	}
 	return nil
 }
@@ -332,9 +334,10 @@ func (t *tray) depGraph() DepGraph {
 	return t.deps.Graph().with(t.links.Graph()).ForOrgs(t.depOrgs())
 }
 
-// alert makes one sound and one notification for a batch of actions.
-// A honk wins over a chirp.
-func (t *tray) alert(as []Action, reminder bool, opt Options) {
+// alert makes one sound, one notification and one push to each phone for a
+// batch of actions. A honk wins over a chirp. waiting counts all PRs that
+// wait on you.
+func (t *tray) alert(as []Action, waiting int, reminder bool, opt Options) {
 	honk := false
 	for _, a := range as {
 		if a.Honks(opt) {
@@ -350,6 +353,7 @@ func (t *tray) alert(as []Action, reminder bool, opt Options) {
 		}
 	}
 	go Notify(as, reminder)
+	t.push.Push(as, waiting, reminder, honk)
 }
 
 func (t *tray) fail(err error) {

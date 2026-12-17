@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/a00eff36-ebc2-4ee6-a85a-a2f29b8b9e29
 - 🐣 **It peeps like a gosling when your own PR needs you:** a conflict, red CI, requested changes, or ready to merge.
 - 🕸️ **It draws which PRs wait on which,** from `go.mod`, submodules, PR text and stacks.
 - 🤖 **Claude Code can ask it** what waits on you.
-- 🔒 **It talks only to GitHub,** with your `gh` login.
+- 🔒 **An unpaired honk talks only to GitHub,** with your `gh` login. A paired honk also talks to Synadia Cloud, Apple's push service and Google's FCM. Every payload is end-to-end encrypted.
 
 ## Start
 

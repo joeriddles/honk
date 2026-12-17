@@ -153,7 +153,13 @@ func (t *tray) restartToUpdate() {
 }
 
 // onExit installs a ready update when you quit, so the next start runs it.
+// quitPushWait bounds how long Quit waits for pushes in flight.
+const quitPushWait = 3 * time.Second
+
 func (t *tray) onExit() {
+	if !t.push.WaitFor(quitPushWait) {
+		slog.Warn("quit with pushes still in flight")
+	}
 	if t.link != nil {
 		t.link.Close()
 	}

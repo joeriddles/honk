@@ -77,5 +77,9 @@ func (t *tray) renderPhones() {
 }
 
 func phoneTitle(d Device) string {
-	return fmt.Sprintf("%s · %s", clip(d.Name, 30), d.PairedAt.Format("Jan 2"))
+	title := fmt.Sprintf("%s · %s", clip(d.Name, 30), d.PairedAt.Format("Jan 2"))
+	if d.NeedsRepair {
+		title += " · needs re-pair"
+	}
+	return title
 }
