@@ -3,6 +3,8 @@ import { fetchList, samePush, sendPushUpdate, watchList, type Link, type Outcome
 import { isNewer, listLines, readCache, safeURL, setBadge, updatedText, type ListSnapshot, type Line } from "./list.ts";
 import { PlainError } from "./errors.ts";
 import { currentPush, openLink } from "./pairing.ts";
+import { createFlight } from "./pull.ts";
+import { PullToRefresh } from "./Pull.tsx";
 import { loadList, saveList, updatePush, type Paired, type PushBody } from "./store.ts";
 
 const retryMs = 3_000;
@@ -24,6 +26,8 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
   const [now, setNow] = useState(Date.now());
   // problem is a message that only a new pairing fixes. It replaces the status.
   const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const refreshNow = useRef<() => Promise<void> | undefined>(() => undefined);
 
   useEffect(() => {
     let alive = true;
@@ -31,6 +35,9 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
     let unwatch: (() => void) | undefined;
     let run = 0; // a hide or a new show ends the older run
     let cached: ListSnapshot | undefined;
+    let running: Promise<void> | undefined; // the refresh that holds the flight
+    // One refresh runs at a time: a pull, a show or the first load.
+    const flight = createFlight();
 
     const take = (next: ListSnapshot) => {
       if (!alive || !isNewer(next, cached)) return;
@@ -41,7 +48,7 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
       void setBadge(next.count);
     };
 
-    const stop = async () => {
+    const teardown = async () => {
       run++;
       unwatch?.();
       unwatch = undefined;
@@ -50,10 +57,49 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
       await l?.close().catch(() => {});
     };
 
-    const start = async () => {
+    const stop = async () => {
+      flight.cancel();
+      await teardown();
+    };
+
+    const fail = (e: unknown) => console.error("refresh the list", e);
+
+    // launch runs one refresh under the token. A pull reuses a working link.
+    const launch = (token: symbol, pull: boolean) => {
+      setBusy(true);
+      const p: Promise<void> = (pull && link && !link.closed?.() ? pullOnLink(link, token) : open(token, pull))
+        .catch(fail)
+        .finally(() => {
+          flight.end(token);
+          if (running === p) {
+            running = undefined;
+            if (alive) setBusy(false);
+          }
+        });
+      running = p;
+      return p;
+    };
+
+    // pullOnLink sends one list request on the open link. It keeps the link
+    // and the pairing message. It reconnects only when the connection is gone.
+    const pullOnLink = async (l: Link, token: symbol) => {
+      const mine = run;
+      setStatus("loading");
+      const out = await fetchList(l, paired, true);
+      if (!alive || mine !== run) return;
+      if (out.state === "offline" && l.closed?.()) return open(token, true);
+      if (out.state === "live") take(out.list);
+      setStatus(out.state);
+      setNow(Date.now());
+    };
+
+    // open closes the old link, connects, and asks for the list. It stops
+    // if a hide took the flight while the old link closed.
+    const open = async (token: symbol, pull: boolean) => {
+      await teardown();
+      if (!alive || !flight.owns(token)) return;
       const mine = ++run;
       setStatus("loading");
-      setProblem("");
       let l: Link;
       try {
         l = await openLink(paired);
@@ -70,17 +116,18 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
         await l.close().catch(() => {});
         return;
       }
+      setProblem("");
       link = l;
       unwatch = watchList(l, paired, (next) => {
         take(next);
         if (alive && mine === run) setStatus("live");
       });
-      let out = await fetchList(l, paired);
+      let out = await fetchList(l, paired, pull);
       if (!alive || mine !== run) return;
       if (out.state === "live") take(out.list);
       setStatus(out.state);
       setNow(Date.now());
-      if (out.state === "offline") {
+      if (out.state === "offline" && !pull) {
         // Right after pairing, the Mac may not listen yet. Try once more.
         await new Promise((r) => setTimeout(r, retryMs));
         if (!alive || mine !== run) return;
@@ -94,8 +141,14 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
     };
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") void start();
-      else void stop();
+      if (document.visibilityState !== "visible") return void stop();
+      const token = flight.begin();
+      if (token) void launch(token, false);
+    };
+
+    refreshNow.current = () => {
+      const token = flight.begin();
+      return token ? launch(token, true) : running;
     };
 
     void loadList()
@@ -104,11 +157,14 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
         cached = readCache(raw);
         if (alive && cached) setList(cached);
         if (cached) void setBadge(cached.count);
-        if (alive && document.visibilityState === "visible") void start();
+        const token = flight.begin();
+        if (alive && token && document.visibilityState === "visible") void launch(token, false);
+        else if (token) flight.end(token);
       });
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      refreshNow.current = () => undefined;
       document.removeEventListener("visibilitychange", onVisible);
       void stop();
     };
@@ -116,18 +172,23 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
   }, [paired.deviceId]);
 
   return (
-    <>
-      {problem ? (
-        <p className="err" role="alert">
-          {problem}
-        </p>
-      ) : (
-        <p className="muted status" role="status">
-          {statusText(status, list, now)}
-        </p>
-      )}
-      {list && <Rows list={list} now={now} />}
-    </>
+    <PullToRefresh refresh={() => refreshNow.current()}>
+      <div className="status-row">
+        {problem ? (
+          <p className="err" role="alert">
+            {problem}
+          </p>
+        ) : (
+          <p className="muted status" role="status">
+            {statusText(status, list, now)}
+          </p>
+        )}
+        <button type="button" className="linkbtn" disabled={busy} onClick={() => void refreshNow.current()}>
+          Refresh
+        </button>
+      </div>
+      <div aria-busy={busy}>{list && <Rows list={list} now={now} />}</div>
+    </PullToRefresh>
   );
 }
 
@@ -142,12 +203,12 @@ async function checkPush(link: Link, paired: Paired, done: (sub: PushBody) => vo
 }
 
 export function statusText(s: Status, list: ListSnapshot | undefined, now: number): string {
-  const when = list ? `last updated ${updatedText(list.at, now)}` : "";
+  const when = list ? `last checked ${updatedText(list.at, now)}` : "";
   switch (s) {
     case "loading":
       return list ? `Updating… ${when}` : "Asking your Mac…";
     case "live":
-      return list ? `Updated ${updatedText(list.at, now)}` : "";
+      return list ? `Checked GitHub ${updatedText(list.at, now)}` : "";
     case "none":
       return `honk on the Mac has not checked GitHub yet. ${when}`.trim();
     case "clock":

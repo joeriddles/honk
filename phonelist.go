@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"sync"
@@ -13,7 +14,8 @@ import (
 // other side.
 //
 //   - list: the phone asks for the last snapshot. The reply is type list
-//     with a listSnapshot, or list.none when honk has not polled yet.
+//     with a listSnapshot, or list.none when honk has not polled yet. A body
+//     {"refresh":true} (a pull on the phone) first makes honk poll GitHub.
 //   - push.update: the phone sends its new PushSubscription. The reply is
 //     push.ok or push.error.
 //
@@ -33,6 +35,12 @@ const (
 	maxListPRs = 200
 
 	listConnectWait = 10 * time.Second
+
+	// pullPollGap is the least time between two polls that phones ask for.
+	pullPollGap = 30 * time.Second
+	// pullPollWait caps how long a phone waits for such a poll. The phone
+	// waits a little longer.
+	pullPollWait = 20 * time.Second
 )
 
 type listStack struct {
@@ -91,7 +99,7 @@ func buildListSnapshot(as []Action, at time.Time, byRepo bool) listSnapshot {
 }
 
 // lister serves the PR list to paired phones. It answers a request from
-// the last snapshot and never polls GitHub.
+// the last snapshot. Only a request with the refresh flag can make honk poll.
 type lister struct {
 	link   *natsLink
 	store  *deviceStore
@@ -99,6 +107,16 @@ type lister struct {
 	// changed runs after a device changes.
 	changed     func()
 	connectWait time.Duration
+	// pollNow waits for a poll of GitHub that ends after the call. Nil means
+	// that a phone cannot ask for a poll.
+	pollNow func(ctx context.Context) error
+	now     func() time.Time
+	pollGap time.Duration
+	pollMax time.Duration
+
+	pullMu   sync.Mutex
+	pullBusy chan struct{} // open while a phone-asked poll runs
+	pullLast time.Time     // start of the last phone-asked poll
 
 	syncMu sync.Mutex // one sync at a time
 	epoch  atomic.Int64
@@ -113,7 +131,7 @@ type listSub struct {
 }
 
 func newLister(link *natsLink, store *deviceStore, source func() (listSnapshot, bool), changed func()) *lister {
-	return &lister{link: link, store: store, source: source, changed: changed, connectWait: listConnectWait, subs: map[string]listSub{}}
+	return &lister{link: link, store: store, source: source, changed: changed, connectWait: listConnectWait, now: time.Now, pollGap: pullPollGap, pollMax: pullPollWait, subs: map[string]listSub{}}
 }
 
 // Sync subscribes to the subject of each paired device and drops the
@@ -245,15 +263,69 @@ func (l *lister) waitLink(epoch int64) bool {
 func (l *lister) handle(d Device, env Envelope, reply Reply) {
 	switch env.Type {
 	case typeList:
-		snap, ok := l.source()
-		if !ok {
-			l.send(reply, typeListNone, nil)
+		if l.pollNow != nil && wantsRefresh(env.Body) {
+			// The poll may take long. The subscription runs this handler
+			// in one goroutine, so it must not wait here.
+			go func() {
+				l.refresh()
+				l.sendList(reply)
+			}()
 			return
 		}
-		l.send(reply, typeList, snap)
+		l.sendList(reply)
 	case typePushUpdate:
 		l.pushUpdate(d, env, reply)
 	}
+}
+
+func (l *lister) sendList(reply Reply) {
+	snap, ok := l.source()
+	if !ok {
+		l.send(reply, typeListNone, nil)
+		return
+	}
+	l.send(reply, typeList, snap)
+}
+
+// wantsRefresh tells if the body of a list request has the refresh flag.
+// A request without a body, or with a body that does not read, has none.
+func wantsRefresh(body json.RawMessage) bool {
+	var b struct {
+		Refresh bool `json:"refresh"`
+	}
+	return len(body) > 0 && json.Unmarshal(body, &b) == nil && b.Refresh
+}
+
+// refresh makes honk poll GitHub for a phone and waits for the poll, up to
+// pollMax. A poll that phones asked for within pollGap, or that fails, or
+// that takes too long, leaves the last snapshot. Phones that ask during a
+// poll wait for that poll.
+func (l *lister) refresh() {
+	l.pullMu.Lock()
+	if busy := l.pullBusy; busy != nil {
+		l.pullMu.Unlock()
+		<-busy
+		return
+	}
+	if now := l.now(); !l.pullLast.IsZero() && now.Sub(l.pullLast) < l.pollGap {
+		l.pullMu.Unlock()
+		return
+	}
+	busy := make(chan struct{})
+	l.pullBusy = busy
+	l.pullLast = l.now()
+	l.pullMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), l.pollMax)
+	defer cancel()
+	err := l.pollNow(ctx)
+	if err != nil {
+		slog.Info("a phone asked for a poll that did not finish", "err", err)
+	}
+	l.pullMu.Lock()
+	l.pullBusy = nil
+	l.pullMu.Unlock()
+	close(busy)
 }
 
 func (l *lister) send(reply Reply, typ string, body any) {

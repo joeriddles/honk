@@ -50,6 +50,7 @@ type tray struct {
 	actions []Action // what the menu shows, so a settings change can draw it again
 	shownAt time.Time
 	polled  chan struct{} // closed at the end of each poll
+	polling bool          // a poll runs now
 
 	deps  *DepReader
 	links *LinkReader
@@ -86,6 +87,7 @@ func (t *tray) onReady() {
 	t.link = startLink(store, natsAccount{URL: t.settings.NATSURL})
 	t.nats.link = t.link
 	t.lists = newLister(t.link, store, t.listSnapshot, t.renderPhones)
+	t.lists.pollNow = t.pollNow
 	t.pair = newPairer(t.link, store, func() {
 		t.renderPhones()
 		t.lists.Sync()
@@ -235,6 +237,25 @@ func (t *tray) poke() {
 	}
 }
 
+// pollNow waits for a poll that ends after the call. It joins a poll that
+// runs now, or else asks the loop for one. It gives the error of that poll.
+func (t *tray) pollNow(ctx context.Context) error {
+	t.mu.Lock()
+	done, running := t.polled, t.polling
+	t.mu.Unlock()
+	if !running {
+		t.poke()
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.pollErr
+}
+
 func (t *tray) loop() {
 	ctx := context.Background()
 	var client *Client
@@ -250,6 +271,9 @@ func (t *tray) loop() {
 			}
 		}
 		var err error
+		t.mu.Lock()
+		t.polling = true
+		t.mu.Unlock()
 		if client != nil {
 			if err = t.poll(ctx, client); err != nil {
 				t.fail(err)
@@ -258,6 +282,7 @@ func (t *tray) loop() {
 		}
 		t.mu.Lock()
 		t.pollErr = err
+		t.polling = false
 		close(t.polled)
 		t.polled = make(chan struct{})
 		t.mu.Unlock()

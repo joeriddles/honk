@@ -1,6 +1,7 @@
 // The page's side of the list messages. phonelist.go has the Mac's side.
-//   list         request, no body. The reply is list with a snapshot, or
-//                list.none when the Mac has not polled yet.
+//   list         request. The reply is list with a snapshot, or list.none
+//                when the Mac has not polled yet. A pull sends the body
+//                {"refresh":true}: the Mac then polls GitHub first.
 //   push.update  request with the new push subscription. The reply is
 //                push.ok or push.error.
 // The Mac also publishes a list on honk.u.<user>.d.<id>.list after each poll.
@@ -13,9 +14,13 @@ export type Link = {
   request(subject: string, data: Uint8Array, timeoutMs: number): Promise<Uint8Array>;
   subscribe(subject: string, onData: (data: Uint8Array) => void): () => void;
   close(): Promise<void>;
+  // closed tells that the connection is gone for good.
+  closed?(): boolean;
 };
 
 export const requestTimeoutMs = 8_000;
+// A pull waits for the Mac to poll GitHub. The Mac stops its wait at 20 s.
+export const pullTimeoutMs = 25_000;
 
 type Key = Uint8Array<ArrayBuffer>;
 const asKey = (b: Uint8Array): Key => b as Key;
@@ -31,9 +36,10 @@ export type Outcome =
 export const listSubject = (p: Paired): string => `${p.subject}.list`;
 
 // fetchList sends the list request and opens the reply with the device key.
-export async function fetchList(link: Link, p: Paired, timeoutMs = requestTimeoutMs): Promise<Outcome> {
+// With refresh, it asks the Mac to poll GitHub first and waits longer.
+export async function fetchList(link: Link, p: Paired, refresh = false, timeoutMs = refresh ? pullTimeoutMs : requestTimeoutMs): Promise<Outcome> {
   try {
-    const box = await sealEnvelope(p.key, "list");
+    const box = await sealEnvelope(p.key, "list", refresh ? { refresh: true } : undefined);
     const reply = await link.request(p.subject, box, timeoutMs);
     const env = await openEnvelope(p.key, asKey(reply));
     if (env.type === "list.none") return { state: "none" };

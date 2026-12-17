@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openEnvelope, sealEnvelope } from "./envelope.ts";
-import { withPush, fetchList, listSubject, samePush, sendPushUpdate, watchList, type Link } from "./listlink.ts";
+import { withPush, fetchList, pullTimeoutMs, requestTimeoutMs, listSubject, samePush, sendPushUpdate, watchList, type Link } from "./listlink.ts";
 import type { Paired } from "./store.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n) as Uint8Array<ArrayBuffer>;
@@ -36,6 +36,26 @@ test("fetchList seals a list request and reads the snapshot", async () => {
   assert.equal(asked, "honk.u.u1.d.d1 list");
   assert.ok(out.state === "live");
   assert.equal(out.list.count, 1);
+});
+
+test("only a pull sends the refresh flag and waits longer", async () => {
+  const seen: { body: unknown; timeout: number }[] = [];
+  const l: Link = {
+    request: async (_s, d, timeout) => {
+      const env = await openEnvelope(paired.key, d as Uint8Array<ArrayBuffer>);
+      seen.push({ body: env.body, timeout });
+      return sealEnvelope(paired.key, "list", body);
+    },
+    subscribe: () => () => {},
+    close: async () => {},
+  };
+  await fetchList(l, paired);
+  await fetchList(l, paired, true);
+  assert.deepEqual(seen, [
+    { body: undefined, timeout: requestTimeoutMs },
+    { body: { refresh: true }, timeout: pullTimeoutMs },
+  ]);
+  assert.ok(pullTimeoutMs > requestTimeoutMs);
 });
 
 test("fetchList reports list.none, a timeout and a bad key as separate outcomes", async () => {

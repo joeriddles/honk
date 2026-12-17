@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -318,5 +319,152 @@ func TestResetDoesNotWaitForSync(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the Sync kept waiting after Reset")
+	}
+}
+
+func (e *listEnv) pull() (Envelope, error) {
+	return e.request(e.dev.Key, typeList, map[string]bool{"refresh": true})
+}
+
+func (e *listEnv) listAt(t *testing.T, r Envelope) int64 {
+	t.Helper()
+	if r.Type != typeList {
+		t.Fatalf("reply type = %q", r.Type)
+	}
+	var got listSnapshot
+	if err := json.Unmarshal(r.Body, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.At
+}
+
+func TestPullPollsAndReturnsTheNewSnapshot(t *testing.T) {
+	e := newListEnv(t)
+	old := buildListSnapshot(nil, time.Unix(1000, 0), false)
+	e.snap.Store(&old)
+	var polls atomic.Int32
+	e.lister.pollNow = func(context.Context) error {
+		polls.Add(1)
+		fresh := buildListSnapshot(nil, time.Unix(2000, 0), false)
+		e.snap.Store(&fresh)
+		return nil
+	}
+	r, err := e.pull()
+	if err != nil || polls.Load() != 1 || e.listAt(t, r) != 2000 {
+		t.Fatalf("polls = %d, reply = %+v, %v", polls.Load(), r, err)
+	}
+}
+
+func TestPullWithinTheGapDoesNotPoll(t *testing.T) {
+	e := newListEnv(t)
+	sn := buildListSnapshot(nil, time.Unix(1000, 0), false)
+	e.snap.Store(&sn)
+	clock := time.Unix(5000, 0)
+	e.lister.now = func() time.Time { return clock }
+	var polls atomic.Int32
+	e.lister.pollNow = func(context.Context) error { polls.Add(1); return nil }
+	for range 2 {
+		if r, err := e.pull(); err != nil || r.Type != typeList {
+			t.Fatalf("reply = %+v, %v", r, err)
+		}
+	}
+	if polls.Load() != 1 {
+		t.Fatalf("polls = %d, want 1 within the gap", polls.Load())
+	}
+	clock = clock.Add(pullPollGap)
+	if _, err := e.pull(); err != nil || polls.Load() != 2 {
+		t.Fatalf("polls = %d after the gap, err %v", polls.Load(), err)
+	}
+}
+
+func TestPullDuringAPollWaitsForIt(t *testing.T) {
+	e := newListEnv(t)
+	old := buildListSnapshot(nil, time.Unix(1000, 0), false)
+	e.snap.Store(&old)
+	started, release := make(chan struct{}), make(chan struct{})
+	var polls atomic.Int32
+	e.lister.pollNow = func(context.Context) error {
+		if polls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		fresh := buildListSnapshot(nil, time.Unix(2000, 0), false)
+		e.snap.Store(&fresh)
+		return nil
+	}
+	type res struct {
+		r   Envelope
+		err error
+	}
+	out := make(chan res, 2)
+	ask := func() { r, err := e.pull(); out <- res{r, err} }
+	go ask()
+	<-started
+	go ask()
+	select {
+	case x := <-out:
+		t.Fatalf("a reply came before the poll ended: %+v", x)
+	case <-time.After(150 * time.Millisecond):
+	}
+	// An unflagged request is not held back by the poll.
+	if r, err := e.request(e.dev.Key, typeList, nil); err != nil || e.listAt(t, r) != 1000 {
+		t.Fatalf("plain request = %+v, %v", r, err)
+	}
+	close(release)
+	for range 2 {
+		x := <-out
+		if x.err != nil || e.listAt(t, x.r) != 2000 {
+			t.Fatalf("reply = %+v, %v", x.r, x.err)
+		}
+	}
+	if polls.Load() != 1 {
+		t.Fatalf("polls = %d, want 1", polls.Load())
+	}
+}
+
+func TestPlainListRequestNeverPolls(t *testing.T) {
+	e := newListEnv(t)
+	sn := buildListSnapshot(nil, time.Unix(1000, 0), false)
+	e.snap.Store(&sn)
+	var polls atomic.Int32
+	e.lister.pollNow = func(context.Context) error { polls.Add(1); return nil }
+	for _, body := range []any{nil, map[string]bool{"refresh": false}, map[string]string{"x": "y"}} {
+		if _, err := e.request(e.dev.Key, typeList, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if polls.Load() != 0 {
+		t.Fatalf("polls = %d, want 0", polls.Load())
+	}
+}
+
+func TestPullAfterAFailedPollStillReplies(t *testing.T) {
+	e := newListEnv(t)
+	sn := buildListSnapshot(nil, time.Unix(1000, 0), false)
+	e.snap.Store(&sn)
+	e.lister.pollNow = func(context.Context) error { return errors.New("github is down") }
+	r, err := e.pull()
+	if err != nil || e.listAt(t, r) != 1000 {
+		t.Fatalf("reply = %+v, %v", r, err)
+	}
+}
+
+func TestPullPollWaitIsCapped(t *testing.T) {
+	e := newListEnv(t)
+	sn := buildListSnapshot(nil, time.Unix(1000, 0), false)
+	e.snap.Store(&sn)
+	e.lister.pollMax = 100 * time.Millisecond
+	e.lister.pollNow = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	r, err := e.pull()
+	if err != nil || e.listAt(t, r) != 1000 {
+		t.Fatalf("reply = %+v, %v", r, err)
+	}
+}
+
+func TestWantsRefresh(t *testing.T) {
+	for body, want := range map[string]bool{"": false, "null": false, "{}": false, `{"refresh":true}`: true, `{"refresh":false}`: false, "bad": false, `{"refresh":"yes"}`: false} {
+		if got := wantsRefresh(json.RawMessage(body)); got != want {
+			t.Errorf("wantsRefresh(%q) = %v", body, got)
+		}
 	}
 }

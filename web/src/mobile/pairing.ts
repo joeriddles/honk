@@ -52,6 +52,7 @@ export async function openLink(p: Paired): Promise<Link> {
       return () => sub.unsubscribe();
     },
     close: () => nc.close().then(() => {}),
+    closed: () => nc.isClosed(),
   };
 }
 
