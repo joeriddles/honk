@@ -52,6 +52,11 @@ export const setLogin = async (on: boolean): Promise<SettingsView> =>
 export const unpair = async (id: string): Promise<SettingsView> =>
   answer(await fetch(`/api/phones/${encodeURIComponent(id)}`, { method: "DELETE" }));
 
+// openPage asks honk to open one of its pages in the browser.
+export const openPage = async (page: "nats" | "pair"): Promise<void> => {
+  await answer(await fetch("/api/open", json("POST", { page })));
+};
+
 // checkUpdate gives the newer version that honk got, or "" when honk is the latest.
 export const checkUpdate = async (): Promise<string> =>
   (await answer<{ next: string }>(await fetch("/api/update/check", { method: "POST" }))).next;

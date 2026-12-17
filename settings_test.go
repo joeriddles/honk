@@ -17,6 +17,7 @@ type fakeSettings struct {
 	unpairs []string
 	next    string
 	err     error
+	opened  []string
 }
 
 func (f *fakeSettings) settingsView() settingsView {
@@ -27,6 +28,7 @@ func (f *fakeSettings) saveSettings(s Settings)         { f.s = s; f.saves++ }
 func (f *fakeSettings) unpairPhone(id string) error     { f.unpairs = append(f.unpairs, id); return f.err }
 func (f *fakeSettings) setStartAtLogin(on bool) error   { f.login = on; return f.err }
 func (f *fakeSettings) checkForUpdate() (string, error) { return f.next, f.err }
+func (f *fakeSettings) openPage(page string)            { f.opened = append(f.opened, page) }
 
 func settingsHandler(t *testing.T, f *fakeSettings) http.Handler {
 	return uiHandler(testHost, nil, nil, testStore(t), nil, nil, f)
@@ -155,5 +157,19 @@ func TestTraySettingsViewSendsEmptyLists(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("view %s does not have %s", b, want)
 		}
+	}
+}
+
+func TestSettingsOpenPageOnlyOpensKnownPages(t *testing.T) {
+	f := &fakeSettings{s: DefaultSettings()}
+	h := settingsHandler(t, f)
+	if w := do(t, h, "POST", "/api/open", `{"page":"pair"}`, okHeaders); w.Code != http.StatusOK {
+		t.Errorf("pair: status %d", w.Code)
+	}
+	if w := do(t, h, "POST", "/api/open", `{"page":"https://example.com"}`, okHeaders); w.Code != http.StatusBadRequest {
+		t.Errorf("other page: status %d, want 400", w.Code)
+	}
+	if !slices.Equal(f.opened, []string{"pair"}) {
+		t.Errorf("opened %v", f.opened)
 	}
 }

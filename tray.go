@@ -9,7 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"fyne.io/systray"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // rowCount is the size of the fixed pool of menu rows. The app shows or hides
@@ -17,7 +18,7 @@ import (
 const rowCount = 40
 
 type row struct {
-	item *systray.MenuItem
+	item *application.MenuItem
 	url  string
 }
 
@@ -35,10 +36,14 @@ type tray struct {
 	rows     [rowCount]*row
 	seenOrgs map[string]bool // every org seen since start, for the Skip orgs list
 
-	status  *systray.MenuItem
-	mute    *systray.MenuItem
-	refresh chan struct{}
-	uiURL   string // empty until the first click on Open UI or Open Graph
+	app         *application.App
+	icon        *application.SystemTray
+	status      *application.MenuItem
+	mute        *application.MenuItem
+	refresh     chan struct{}
+	uiMu        sync.Mutex
+	uiURL       string // empty until the first click on Open UI, Open Graph or Settings…; guarded by uiMu
+	settingsWin *application.WebviewWindow
 
 	// The web UI reads the result of the last poll, so it shows what the menu shows.
 	snap    *Snapshot
@@ -53,19 +58,29 @@ type tray struct {
 	edits *edgeStore
 
 	updater    *Updater // nil for a dev build
-	updateItem *systray.MenuItem
+	updateItem *application.MenuItem
 	gooseText  string // what follows the goose in the menubar, such as " 2"
 	badged     bool   // an update waits, so the goose has a badge
 }
 
 func runTray(s Settings) {
 	t := &tray{settings: s, seenOrgs: map[string]bool{}, refresh: make(chan struct{}, 1), polled: make(chan struct{}), deps: NewDepReader(), links: NewLinkReader(), edits: newEdgeStore(edgesPath()), updater: NewUpdater()}
-	systray.Run(t.onReady, t.onExit)
+	t.app = application.New(application.Options{
+		Name:        "honk",
+		Description: "honk: PRs that wait on you",
+		Mac:         application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
+		OnShutdown:  t.onExit,
+	})
+	t.icon = t.app.SystemTray.New()
+	t.onReady()
+	if err := t.app.Run(); err != nil {
+		fatal(err)
+	}
 }
 
 func (t *tray) onReady() {
 	t.setGoose("")
-	systray.SetTooltip("honk: PRs that wait on you")
+	t.icon.SetTooltip("honk: PRs that wait on you")
 	initNotify()
 
 	var err error
@@ -92,84 +107,97 @@ func (t *tray) onReady() {
 	t.push = newPusher(store, nil)
 	t.lists.Sync()
 
+	menu := application.NewMenu()
 	for i := range t.rows {
-		r := &row{item: systray.AddMenuItem("", "")}
-		r.item.Hide()
-		t.rows[i] = r
-		go func() {
-			for range r.item.ClickedCh {
-				t.mu.Lock()
-				u := r.url
-				t.mu.Unlock()
-				if u != "" {
-					OpenURL(u)
-				}
+		r := &row{}
+		r.item = menu.Add("").SetHidden(true).OnClick(func(*application.Context) {
+			t.mu.Lock()
+			u := r.url
+			t.mu.Unlock()
+			if u != "" {
+				OpenURL(u)
 			}
-		}()
+		})
+		t.rows[i] = r
 	}
 	// Until the first poll ends, the menu says that honk checks GitHub.
-	t.rows[0].item.SetTitle("Checking GitHub for your PRs…")
-	t.rows[0].item.Disable()
-	t.rows[0].item.Show()
-	systray.AddSeparator()
-	t.status = systray.AddMenuItem("Not checked yet", "")
-	t.status.Disable()
-	openUI := systray.AddMenuItem("Open UI", "Show your PRs in the browser")
-	openGraph := systray.AddMenuItem("Open Graph", "Show how your PRs depend on each other")
-	refresh := systray.AddMenuItem("Refresh now", "Poll GitHub now")
-	t.mute = systray.AddMenuItemCheckbox("Mute", "No sounds and no notifications", t.state.Muted)
-	settings := systray.AddMenuItem("Settings…", "Change the settings in the browser")
-	t.addUpdateItem()
-	quit := systray.AddMenuItem("Quit honk", "")
+	t.rows[0].item.SetLabel("Checking GitHub for your PRs…").SetEnabled(false).SetHidden(false)
+	menu.AddSeparator()
+	t.status = menu.Add("Not checked yet").SetEnabled(false)
+	menu.Add("Open UI").SetTooltip("Show your PRs in the browser").OnClick(func(*application.Context) { t.openUI("") })
+	menu.Add("Open Graph").SetTooltip("Show how your PRs depend on each other").OnClick(func(*application.Context) { t.openUI("graph") })
+	menu.Add("Refresh now").SetTooltip("Poll GitHub now").OnClick(func(*application.Context) { t.poke() })
+	// Wails turns the check mark on or off before it calls OnClick.
+	t.mute = menu.AddCheckbox("Mute", t.state.Muted).SetTooltip("No sounds and no notifications").OnClick(func(c *application.Context) {
+		t.mu.Lock()
+		t.state.Muted = c.IsChecked()
+		t.mu.Unlock()
+		t.save()
+	})
+	menu.Add("Settings…").OnClick(func(*application.Context) { t.openSettings() })
+	t.addUpdateItem(menu)
+	menu.Add("Quit honk").OnClick(func(*application.Context) { t.app.Quit() })
+	t.icon.SetMenu(menu)
+	openMenu = t.icon.OpenMenu
 
-	go func() {
-		for {
-			select {
-			case <-openUI.ClickedCh:
-				t.openUI("")
-			case <-openGraph.ClickedCh:
-				t.openUI("graph")
-			case <-refresh.ClickedCh:
-				t.poke()
-			case <-settings.ClickedCh:
-				t.openUI("settings")
-			case <-t.mute.ClickedCh:
-				t.mu.Lock()
-				t.state.Muted = !t.state.Muted
-				muted := t.state.Muted
-				t.mu.Unlock()
-				if muted {
-					t.mute.Check()
-				} else {
-					t.mute.Uncheck()
-				}
-				t.save()
-			case <-quit.ClickedCh:
-				systray.Quit()
-				return
-			}
-		}
-	}()
-
+	// The loops change the menu, so they start when the menu is on the screen.
 	// The Keychain may ask the user to allow the read, so it must not hold
 	// up the menu.
-	go t.nats.Load()
-	go t.loop()
-	go t.updateLoop()
+	t.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go t.nats.Load()
+		go t.loop()
+		go t.updateLoop()
+	})
 }
 
-// openUI starts the web UI server on the first click, then opens the page
-// at path. Both pages share the server, so they share one origin.
-func (t *tray) openUI(path string) {
+// startUI starts the web UI server on the first call. All pages share the
+// server, so they share one origin.
+func (t *tray) startUI() bool {
+	t.uiMu.Lock()
+	defer t.uiMu.Unlock()
 	if t.uiURL == "" {
 		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats, t)
 		if err != nil {
 			slog.Warn("start ui", "err", err)
-			return
+			return false
 		}
 		t.uiURL = u
 	}
-	openBrowser(t.uiURL + path)
+	return true
+}
+
+func (t *tray) openPage(page string) { t.openUI(page) }
+
+// openUI opens the page at path in the browser.
+func (t *tray) openUI(path string) {
+	if t.startUI() {
+		openBrowser(t.uiURL + path)
+	}
+}
+
+// openSettings shows the settings page in a window of its own. A close
+// hides the window, so the next open is fast and keeps its place.
+func (t *tray) openSettings() {
+	if !t.startUI() {
+		return
+	}
+	if t.settingsWin == nil {
+		t.settingsWin = t.app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name:      "settings",
+			Title:     "honk settings",
+			URL:       t.uiURL + "settings?window",
+			Width:     720,
+			Height:    820,
+			MinWidth:  480,
+			MinHeight: 400,
+		})
+		t.settingsWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+			t.settingsWin.Hide()
+			e.Cancel()
+		})
+	}
+	t.settingsWin.Show().Focus()
+	toFront(t.settingsWin.NativeWindow())
 }
 
 // prList is the PR list of the last poll. With refresh, it polls now and waits.
@@ -322,7 +350,7 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 	slog.Info("poll", "user", snap.Me, "actions", len(actions), "new", len(fresh), "remind", remind, "rate_left", snap.RateRemaining)
 	t.render(actions, now)
 	go t.lists.Publish()
-	t.status.SetTitle(fmt.Sprintf("@%s · checked %s", snap.Me, now.Format("15:04")))
+	t.status.SetLabel(fmt.Sprintf("@%s · checked %s", snap.Me, now.Format("15:04")))
 	go t.readDeps(githubDeps{c}, snap)
 	go t.readLinks(githubDeps{c}, snap)
 	t.pruneEdits(snap, now)
@@ -413,13 +441,13 @@ func (t *tray) fail(err error) {
 	if len(msg) > 80 {
 		msg = msg[:80] + "…"
 	}
-	t.status.SetTitle("Error: " + msg)
+	t.status.SetLabel("Error: " + msg)
 
 	// Before the first poll, the top row still says that honk checks GitHub.
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.snap == nil {
-		t.rows[0].item.SetTitle("honk cannot check GitHub. The error is below.")
+		t.rows[0].item.SetLabel("honk cannot check GitHub. The error is below.")
 	}
 }
 
@@ -460,18 +488,12 @@ func (t *tray) render(actions []Action, now time.Time) {
 	for i, r := range t.rows {
 		if i >= len(lines) {
 			r.url = ""
-			r.item.Hide()
+			r.item.SetHidden(true)
 			continue
 		}
 		l := lines[i]
 		r.url = l.url
-		r.item.SetTitle(l.title)
-		if l.url == "" {
-			r.item.Disable()
-		} else {
-			r.item.Enable()
-		}
-		r.item.Show()
+		r.item.SetLabel(l.title).SetEnabled(l.url != "").SetHidden(false)
 	}
 	t.mu.Unlock()
 

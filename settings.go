@@ -24,6 +24,7 @@ type settingsBackend interface {
 	unpairPhone(id string) error
 	setStartAtLogin(on bool) error
 	checkForUpdate() (string, error)
+	openPage(page string)
 }
 
 // settingsView is the JSON of GET /api/settings.
@@ -121,6 +122,26 @@ func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
 			return
 		}
 		writeJSON(w, b.settingsView())
+	})
+	// The settings window opens the other pages in the browser, because
+	// the window has no way back to the settings.
+	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
+		if !jsonWrite(w, r, host) {
+			return
+		}
+		var req struct {
+			Page string `json:"page"`
+		}
+		if err := decodeOne(w, r, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.Page != "nats" && req.Page != "pair" {
+			http.Error(w, "unknown page", http.StatusBadRequest)
+			return
+		}
+		b.openPage(req.Page)
+		writeJSON(w, struct{}{})
 	})
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		if msg := crossSite(r, host); msg != "" {

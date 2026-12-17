@@ -72,3 +72,6 @@ func shortRepo(repo string) string {
 	}
 	return repo
 }
+
+// openMenu opens the menubar menu. The tray sets it when it starts.
+var openMenu = func() {}

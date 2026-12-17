@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"fyne.io/systray"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -17,15 +17,9 @@ const (
 
 // addUpdateItem adds the menu row that offers an update. It stays hidden
 // until an update is ready.
-func (t *tray) addUpdateItem() {
-	t.updateItem = systray.AddMenuItem("", "")
-	t.updateItem.SetTemplateIcon(updateItemIcon, updateItemIcon)
-	t.updateItem.Hide()
-	go func() {
-		for range t.updateItem.ClickedCh {
-			t.restartToUpdate()
-		}
-	}()
+func (t *tray) addUpdateItem(menu *application.Menu) {
+	t.updateItem = menu.Add("").SetHidden(true).SetBitmap(updateItemIcon).
+		OnClick(func(*application.Context) { t.restartToUpdate() })
 }
 
 // updateLoop checks for an update soon after start, then every few hours,
@@ -72,8 +66,14 @@ func (t *tray) setGoose(text string) {
 			text += " ⬆"
 		}
 	}
-	systray.SetTemplateIcon(icon, colorIcon)
-	systray.SetTitle(text)
+	// macOS tints a template icon to fit the menubar. Linux shows it as is,
+	// so Linux gets the color icon.
+	if runtime.GOOS == "darwin" {
+		t.icon.SetTemplateIcon(icon)
+	} else {
+		t.icon.SetIcon(colorIcon)
+	}
+	t.icon.SetLabel(text)
 }
 
 func (t *tray) renderUpdate() {
@@ -86,18 +86,18 @@ func (t *tray) renderUpdate() {
 		t.setGoose(text)
 	}
 	if v := t.updater.Ready(); v != "" {
-		t.updateItem.SetTitle("Restart to update to honk " + strings.TrimPrefix(v, "v"))
-		t.updateItem.SetTooltip("honk restarts in a second, with your settings")
-		t.updateItem.Show()
+		t.updateItem.SetLabel("Restart to update to honk " + strings.TrimPrefix(v, "v")).
+			SetTooltip("honk restarts in a second, with your settings").
+			SetHidden(false)
 		return
 	}
 	if v := t.updater.Pending(); v != "" {
-		t.updateItem.SetTitle("Download honk " + strings.TrimPrefix(v, "v") + "…")
-		t.updateItem.SetTooltip("honk cannot replace its app in this folder")
-		t.updateItem.Show()
+		t.updateItem.SetLabel("Download honk " + strings.TrimPrefix(v, "v") + "…").
+			SetTooltip("honk cannot replace its app in this folder").
+			SetHidden(false)
 		return
 	}
-	t.updateItem.Hide()
+	t.updateItem.SetHidden(true)
 }
 
 func (t *tray) restartToUpdate() {
@@ -115,7 +115,7 @@ func (t *tray) restartToUpdate() {
 	if err := t.updater.Relaunch(); err != nil {
 		slog.Warn("relaunch", "err", err)
 	}
-	systray.Quit()
+	t.app.Quit()
 }
 
 // onExit installs a ready update when you quit, so the next start runs it.

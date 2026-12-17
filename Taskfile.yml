@@ -8,6 +8,7 @@ vars:
   # The release workflow sets VERSION from the tag. A local build uses the last tag.
   VERSION:
     sh: git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' | grep . || echo 0.0.0
+  LINUX_TAGS: purego,production
 
 tasks:
   # The web UI is a React app in web/. Go embeds its build, web/dist.
@@ -41,16 +42,32 @@ tasks:
       - rsvg-convert -w 512 -h 512 favicon.svg -o icon-512.png
       - rsvg-convert -w 307 -h 307 --page-width 512 --page-height 512 --left 102 --top 102 -b '#446ac4' favicon.svg -o icon-512-maskable.png
 
+  # Without the production tag, Wails runs its dev code and logs build info.
+  # On Linux, the purego tag loads GTK and WebKitGTK when honk starts, so the
+  # build does not need a C compiler or the dev headers. Add gtk3 to LINUX_TAGS
+  # for a desktop with GTK 3 and WebKit2GTK 4.1 in place of GTK 4 and WebKitGTK 6.0.
   build:
     deps: [web]
     cmds:
-      - go build -o honk .
+      - cmd: go build -tags production -o honk .
+        platforms: [darwin]
+      - cmd: CGO_ENABLED=0 go build -tags {{.LINUX_TAGS}} -o honk .
+        platforms: [linux]
+
+  # Linux builds for amd64 and arm64, from any OS.
+  linux:
+    deps: [web]
+    cmds:
+      - for: [amd64, arm64]
+        cmd: CGO_ENABLED=0 GOOS=linux GOARCH={{.ITEM}} go build -trimpath -tags {{.LINUX_TAGS}} -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-linux-{{.ITEM}} .
 
   test:
     deps: [web]
     cmds:
-      - go vet ./...
-      - go test ./...
+      - cmd: go vet ./... && go test ./...
+        platforms: [darwin]
+      - cmd: CGO_ENABLED=0 go vet -tags purego ./... && CGO_ENABLED=0 go test -tags purego ./...
+        platforms: [linux]
       - npm --prefix web test
 
   check:
@@ -93,8 +110,8 @@ tasks:
     cmds:
       - rm -rf {{.APP}}
       - mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
-      - CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-arm64 .
-      - CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-amd64 .
+      - CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -tags production -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-arm64 .
+      - CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-amd64 .
       - lipo -create -output {{.APP}}/Contents/MacOS/honk honk-arm64 honk-amd64
       - rm honk-arm64 honk-amd64
       - cp honk.icns {{.APP}}/Contents/Resources/honk.icns

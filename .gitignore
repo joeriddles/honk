@@ -1,5 +1,6 @@
 .task
 honk
+honk-linux-*
 honk.app/
 honk.dmg
 honk.app.zip

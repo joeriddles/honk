@@ -57,12 +57,22 @@ git clone https://github.com/joeriddles/honk
 cd honk
 ```
 
-**Linux** — Use a desktop with a system tray and install either `paplay` or `aplay` for sound.
+**Linux** — Use a desktop with a system tray and install either `paplay` or `aplay` for sound. The settings window needs GTK 4 and WebKitGTK 6.0, as in Debian 12, Ubuntu 24.04 or Fedora 39 and later. The build does not need a C compiler.
 
 ```bash
+sudo apt install libgtk-4-1 libwebkitgtk-6.0-4   # Debian and Ubuntu
 task build
 ./honk
 ```
+
+On an older desktop with GTK 3 and WebKit2GTK 4.1, such as Ubuntu 22.04, build with the `gtk3` tag.
+
+```bash
+sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0
+task build LINUX_TAGS=purego,gtk3,production
+```
+
+`task linux` builds `honk-linux-amd64` and `honk-linux-arm64` from any OS.
 
 **macOS** — With Xcode Command Line Tools installed, build and open the app.
 
