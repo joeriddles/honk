@@ -30,15 +30,17 @@ tasks:
 
   # The PWA icons, from web/mobile-public/favicon.svg. The PNGs are in git, so no build runs this.
   # Run it by hand after a change to favicon.svg. It needs rsvg-convert (brew install librsvg).
+  # Each icon fills the tile's corners with the background, since iOS wants an opaque square and
+  # rounds the corners itself. A transparent apple-touch-icon gives a plain letter on the home screen.
   # The maskable icon scales the goose to 60% on a full-bleed fill, inside the 40% safe-zone circle.
   mobile-icons:
     dir: web/mobile-public
     sources: [favicon.svg]
-    generates: [icon-180.png, icon-192.png, icon-512.png, icon-512-maskable.png]
+    generates: [apple-touch-icon.png, icon-192.png, icon-512.png, icon-512-maskable.png]
     cmds:
-      - rsvg-convert -w 180 -h 180 favicon.svg -o icon-180.png
-      - rsvg-convert -w 192 -h 192 favicon.svg -o icon-192.png
-      - rsvg-convert -w 512 -h 512 favicon.svg -o icon-512.png
+      - rsvg-convert -w 180 -h 180 -b '#446ac4' favicon.svg -o apple-touch-icon.png
+      - rsvg-convert -w 192 -h 192 -b '#446ac4' favicon.svg -o icon-192.png
+      - rsvg-convert -w 512 -h 512 -b '#446ac4' favicon.svg -o icon-512.png
       - rsvg-convert -w 307 -h 307 --page-width 512 --page-height 512 --left 102 --top 102 -b '#446ac4' favicon.svg -o icon-512-maskable.png
 
   build:
