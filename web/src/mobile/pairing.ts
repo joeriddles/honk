@@ -1,0 +1,78 @@
+import { credsAuthenticator, wsconnect } from "@nats-io/nats-core";
+import { sealEnvelope, openEnvelope } from "./envelope.ts";
+import { deviceSubject, fromBase64Url, toBase64Url, type PairingPayload } from "./payload.ts";
+import { PlainError } from "./errors.ts";
+import { savePaired, type Paired } from "./store.ts";
+import { sameBytes, withTimeout } from "./util.ts";
+
+// The Mac answers a good pair request with this envelope type.
+export const pairType = "pair";
+export const pairOkType = "pair.ok";
+
+// The shared account's creds are public by design (overview, section 6). The
+// build reads them from VITE_HONK_NATS_CREDS, which is not in git.
+const creds: string = import.meta.env.VITE_HONK_NATS_CREDS ?? "";
+export const hasAccount = creds !== "";
+
+const swMessage = "The app's service worker did not start. Close and reopen honk.";
+
+// readyWorker waits for the service worker, but not forever.
+export function readyWorker(): Promise<ServiceWorkerRegistration> {
+  return withTimeout(navigator.serviceWorker.ready, 10_000, swMessage);
+}
+
+// unsubscribePush drops this phone's push subscription, if it has one.
+export async function unsubscribePush(): Promise<void> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  await (await reg?.pushManager.getSubscription())?.unsubscribe();
+}
+
+export type PushBody = { endpoint: string; p256dh: string; auth: string };
+
+export function pushBody(sub: PushSubscription): PushBody {
+  const j = sub.toJSON();
+  const { p256dh, auth } = j.keys ?? {};
+  if (!j.endpoint || !p256dh || !auth) throw new PlainError("The push subscription is incomplete. Try again.");
+  return { endpoint: j.endpoint, p256dh, auth };
+}
+
+export async function subscribePush(p: PairingPayload): Promise<PushSubscription> {
+  const reg = await readyWorker();
+  const key = fromBase64Url(p.p);
+  // A subscription made with another VAPID key makes subscribe() throw.
+  const old = await reg.pushManager.getSubscription();
+  if (old && !sameBytes(old.options.applicationServerKey, key)) await old.unsubscribe();
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+}
+
+// pair sends the subscription on the pairing subject and waits for pair.ok.
+// It stores the device when the Mac accepts.
+export async function pair(p: PairingPayload, sub: PushSubscription, name: string): Promise<Paired> {
+  if (!creds) throw new PlainError("This build has no NATS account.");
+  const key = fromBase64Url(p.k);
+  const box = await sealEnvelope(key, pairType, { name, push: pushBody(sub) });
+  const nc = await wsconnect({
+    servers: p.u,
+    authenticator: credsAuthenticator(new TextEncoder().encode(creds)),
+    inboxPrefix: "honk._INBOX." + toBase64Url(crypto.getRandomValues(new Uint8Array(9))),
+    name: "honk-pwa",
+    reconnect: false,
+  });
+  try {
+    const reply = await nc.request(p.s, box, { timeout: 15_000 });
+    const env = await openEnvelope(key, reply.data as Uint8Array<ArrayBuffer>);
+    if (env.type !== pairOkType) throw new PlainError("The Mac did not accept the pairing.");
+  } finally {
+    await nc.close().catch(() => {});
+  }
+  const paired: Paired = {
+    deviceId: p.d,
+    key,
+    natsURL: p.u,
+    subject: deviceSubject(p.d),
+    name,
+    pairedAt: Date.now(),
+  };
+  await savePaired(paired);
+  return paired;
+}

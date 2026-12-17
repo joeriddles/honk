@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -351,5 +353,42 @@ func TestReplyGoesOnlyToAnInbox(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("handler did not run")
+	}
+}
+
+// web/src/mobile/envelope.test.ts checks the same vector.
+func TestEnvelopeVector(t *testing.T) {
+	raw, err := os.ReadFile("testdata/envelope-vector.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Key, Nonce, Type, Plaintext, Box string
+		TS                               int64
+		Body                             json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := hex.DecodeString(v.Key)
+	nonce, _ := hex.DecodeString(v.Nonce)
+	plain, err := json.Marshal(Envelope{V: linkVersion, TS: v.TS, Type: v.Type, Body: v.Body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(plain) != v.Plaintext {
+		t.Fatalf("envelope JSON = %s, want %s", plain, v.Plaintext)
+	}
+	box, err := sealNonce(key, nonce, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(box); got != v.Box {
+		t.Fatalf("box = %s, want %s", got, v.Box)
+	}
+	want, _ := hex.DecodeString(v.Box)
+	msg, err := open(key, want)
+	if err != nil || string(msg) != v.Plaintext {
+		t.Fatalf("open = %q, %v", msg, err)
 	}
 }

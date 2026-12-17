@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+body {
+  margin: 0;
+}
+.m {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: max(2rem, env(safe-area-inset-top)) 1rem 2rem;
+  line-height: 1.45;
+}
+.m h1 {
+  font-size: 1.4rem;
+  text-align: center;
+}
+.m button {
+  font: inherit;
+  padding: 0.7rem 1.2rem;
+  border-radius: 10px;
+  border: 0;
+  background: #1a739e;
+  color: #fff;
+}
+.m button:disabled {
+  opacity: 0.5;
+}
+.m button.link {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  padding: 0;
+}
+.m textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 0.75rem;
+  font: 0.8rem ui-monospace, monospace;
+}
+.muted {
+  color: #868e96;
+}
+.err {
+  color: #e03131;
+}

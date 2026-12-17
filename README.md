@@ -57,6 +57,17 @@ go build -tags natscreds -o honk .
 
 `task app` and `task build` add the tag when `natscreds/honk.creds` exists. Without the files, honk never opens a NATS connection. It opens one only while you pair a phone or when a phone is paired.
 
+The phone app bundles the same creds. Put them in `web/.env.mobile.local` as `VITE_HONK_NATS_CREDS`. Use double quotes and keep the real line breaks of the creds file:
+
+```
+VITE_HONK_NATS_CREDS="-----BEGIN NATS USER JWT-----
+...
+------END USER NKEY SEED------
+"
+```
+
+Git ignores that file. Then run `npm --prefix web run build:mobile`. A build without the value shows "This build has no NATS account".
+
 ## Claude Code
 
 Run `task mcp`, then ask Claude Code *"check on my open PRs"*.

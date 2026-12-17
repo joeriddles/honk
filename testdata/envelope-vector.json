@@ -1,0 +1,16 @@
+{
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "ts": 1800000000000,
+  "type": "pair",
+  "body": {
+    "name": "iPhone",
+    "push": {
+      "endpoint": "https://push.example.invalid/abc",
+      "p256dh": "BPk",
+      "auth": "au"
+    }
+  },
+  "plaintext": "{\"v\":1,\"ts\":1800000000000,\"type\":\"pair\",\"body\":{\"name\":\"iPhone\",\"push\":{\"endpoint\":\"https://push.example.invalid/abc\",\"p256dh\":\"BPk\",\"auth\":\"au\"}}}",
+  "box": "a0a1a2a3a4a5a6a7a8a9aaab9d3a0a0f7ffa2e9d1616a5e93642f0ee409c6920a287725cac2204f206db1023e854379ec65071117dfe6bac7058b9826575272507f2205c280e6331ca15a79c96ccf01c5887de9bd687917cffa1a5d4b9299186adb5ed0a9d4f11b5c1ef3efca1e153ca6edee3feb0b26826e4e4844c0b3103cdfc19b94c1dfae8c0dc77c86f8741db5dff60e1624331dcb1302be4f4f5a4d0f87cc4b474d975d94dc15d68c5631f9e"
+}
