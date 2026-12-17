@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -13,8 +14,9 @@ import (
 	"time"
 )
 
-// The settings page at /settings reads and changes the settings through this
-// API. A change is saved and used at once.
+// The settings window reads and changes the settings through this API. A
+// change is saved and used at once. The API is not on the UI server, so a
+// browser cannot reach it: only the window's webview can.
 
 // settingsBackend is what the settings API reads and changes. The tray is
 // the real one.
@@ -70,15 +72,32 @@ func (s Settings) check() error {
 	return nil
 }
 
-// settingsRoutes adds the settings API. The Host check is in uiHandler.
-// Each write also checks the Origin.
-func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
+// settingsHandler serves the settings window: the page, the settings API and
+// the NATS status. Wails gives it the window's requests, and nothing else
+// can send it a request.
+func settingsHandler(b settingsBackend, nats *natsConfig) http.Handler {
+	dist, _ := fs.Sub(webDist, "web/dist")
+	mux := http.NewServeMux()
+	mux.Handle("GET /assets/", http.FileServerFS(dist))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, dist, "settings.html")
+	})
+	if nats != nil {
+		mux.HandleFunc("GET /api/nats", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, nats.status())
+		})
+	}
+	settingsRoutes(mux, b)
+	return mux
+}
+
+func settingsRoutes(mux *http.ServeMux, b settingsBackend) {
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, b.settingsView())
 	})
 	// PATCH takes some fields of Settings and keeps the others.
 	mux.HandleFunc("PATCH /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		if !jsonWrite(w, r, host) {
+		if !jsonBody(w, r) {
 			return
 		}
 		s := b.settingsView().Settings
@@ -94,7 +113,7 @@ func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
 		writeJSON(w, b.settingsView())
 	})
 	mux.HandleFunc("PUT /api/settings/login", func(w http.ResponseWriter, r *http.Request) {
-		if !jsonWrite(w, r, host) {
+		if !jsonBody(w, r) {
 			return
 		}
 		var req struct {
@@ -112,10 +131,6 @@ func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
 		writeJSON(w, b.settingsView())
 	})
 	mux.HandleFunc("DELETE /api/phones/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if msg := crossSite(r, host); msg != "" {
-			http.Error(w, msg, http.StatusForbidden)
-			return
-		}
 		if err := b.unpairPhone(r.PathValue("id")); err != nil {
 			slog.Warn("unpair", "err", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -123,10 +138,9 @@ func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
 		}
 		writeJSON(w, b.settingsView())
 	})
-	// The settings window opens the other pages in the browser, because
-	// the window has no way back to the settings.
+	// The window opens the NATS and pairing pages in the browser.
 	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
-		if !jsonWrite(w, r, host) {
+		if !jsonBody(w, r) {
 			return
 		}
 		var req struct {
@@ -144,10 +158,6 @@ func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
 		writeJSON(w, struct{}{})
 	})
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
-		if msg := crossSite(r, host); msg != "" {
-			http.Error(w, msg, http.StatusForbidden)
-			return
-		}
 		next, err := b.checkForUpdate()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
@@ -157,13 +167,8 @@ func settingsRoutes(mux *http.ServeMux, host string, b settingsBackend) {
 	})
 }
 
-// jsonWrite refuses a write from another site or with a body that is not
-// JSON. It gives false when it refused.
-func jsonWrite(w http.ResponseWriter, r *http.Request, host string) bool {
-	if msg := crossSite(r, host); msg != "" {
-		http.Error(w, msg, http.StatusForbidden)
-		return false
-	}
+// jsonBody refuses a body that is not JSON. It gives false when it refused.
+func jsonBody(w http.ResponseWriter, r *http.Request) bool {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		http.Error(w, "the body must be application/json", http.StatusUnsupportedMediaType)
 		return false

@@ -30,13 +30,11 @@ func (f *fakeSettings) setStartAtLogin(on bool) error   { f.login = on; return f
 func (f *fakeSettings) checkForUpdate() (string, error) { return f.next, f.err }
 func (f *fakeSettings) openPage(page string)            { f.opened = append(f.opened, page) }
 
-func settingsHandler(t *testing.T, f *fakeSettings) http.Handler {
-	return uiHandler(testHost, nil, nil, testStore(t), nil, nil, f)
-}
+func windowHandler(f *fakeSettings) http.Handler { return settingsHandler(f, nil) }
 
 func TestSettingsPatchKeepsOtherFields(t *testing.T) {
 	f := &fakeSettings{s: DefaultSettings()}
-	h := settingsHandler(t, f)
+	h := windowHandler(f)
 	w := do(t, h, "PATCH", "/api/settings", `{"poll_minutes":5,"exclude_orgs":["acme"]}`, okHeaders)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
@@ -65,7 +63,7 @@ func TestSettingsPatchRefusesBadValues(t *testing.T) {
 		`not json`,
 	} {
 		f := &fakeSettings{s: DefaultSettings()}
-		w := do(t, settingsHandler(t, f), "PATCH", "/api/settings", body, okHeaders)
+		w := do(t, windowHandler(f), "PATCH", "/api/settings", body, okHeaders)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", body, w.Code)
 		}
@@ -75,32 +73,28 @@ func TestSettingsPatchRefusesBadValues(t *testing.T) {
 	}
 }
 
-func TestSettingsWritesNeedHonkOrigin(t *testing.T) {
+func TestUIServerHasNoSettings(t *testing.T) {
+	h := uiHandler(testHost, nil, nil, testStore(t), nil, nil)
 	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/settings", ""},
+		{"GET", "/settings.html", ""},
+		{"GET", "/api/settings", ""},
 		{"PATCH", "/api/settings", `{"poll_minutes":5}`},
 		{"PUT", "/api/settings/login", `{"on":true}`},
 		{"DELETE", "/api/phones/a", ""},
+		{"POST", "/api/open", `{"page":"nats"}`},
 		{"POST", "/api/update/check", ""},
 	} {
-		f := &fakeSettings{s: DefaultSettings()}
-		h := settingsHandler(t, f)
-		for name, hdr := range map[string]map[string]string{
-			"no Origin":    {"Content-Type": "application/json"},
-			"other Origin": {"Content-Type": "application/json", "Origin": "http://evil.example"},
-		} {
-			if w := do(t, h, tc.method, tc.path, tc.body, hdr); w.Code != http.StatusForbidden {
-				t.Errorf("%s %s with %s: status %d, want 403", tc.method, tc.path, name, w.Code)
-			}
-		}
-		if f.saves != 0 || f.login || len(f.unpairs) != 0 {
-			t.Errorf("%s %s: a refused write changed something", tc.method, tc.path)
+		w := do(t, h, tc.method, tc.path, tc.body, okHeaders)
+		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s: status %d, want 404 or 405", tc.method, tc.path, w.Code)
 		}
 	}
 }
 
 func TestSettingsLoginUnpairAndUpdate(t *testing.T) {
 	f := &fakeSettings{s: DefaultSettings(), next: "v1.3.0"}
-	h := settingsHandler(t, f)
+	h := windowHandler(f)
 	if w := do(t, h, "PUT", "/api/settings/login", `{"on":true}`, okHeaders); w.Code != http.StatusOK || !f.login {
 		t.Errorf("login: status %d, on %v", w.Code, f.login)
 	}
@@ -118,9 +112,9 @@ func TestSettingsLoginUnpairAndUpdate(t *testing.T) {
 	}
 }
 
-func TestUIServesSettingsPage(t *testing.T) {
-	h := settingsHandler(t, &fakeSettings{s: DefaultSettings()})
-	for _, path := range []string{"/settings", "/settings/"} {
+func TestWindowServesSettingsPage(t *testing.T) {
+	h := windowHandler(&fakeSettings{s: DefaultSettings()})
+	for _, path := range []string{"/"} {
 		w := do(t, h, "GET", path, "", nil)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "honk settings") {
 			t.Errorf("GET %s: status %d", path, w.Code)
@@ -162,7 +156,7 @@ func TestTraySettingsViewSendsEmptyLists(t *testing.T) {
 
 func TestSettingsOpenPageOnlyOpensKnownPages(t *testing.T) {
 	f := &fakeSettings{s: DefaultSettings()}
-	h := settingsHandler(t, f)
+	h := windowHandler(f)
 	if w := do(t, h, "POST", "/api/open", `{"page":"pair"}`, okHeaders); w.Code != http.StatusOK {
 		t.Errorf("pair: status %d", w.Code)
 	}

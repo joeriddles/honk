@@ -29,7 +29,7 @@ const uiAddr = "127.0.0.1:4665"
 // startUI serves the web UI on 127.0.0.1 in the background and returns its URL.
 // The page talks only to this server, never to GitHub. When another program
 // holds uiAddr, honk takes any free port.
-func startUI(src prSource, graph graphSource, edits *edgeStore, pair *pairer, nats *natsConfig, set settingsBackend) (string, error) {
+func startUI(src prSource, graph graphSource, edits *edgeStore, pair *pairer, nats *natsConfig) (string, error) {
 	ln, err := net.Listen("tcp", uiAddr)
 	if err != nil {
 		slog.Warn("ui port in use, taking a free port", "addr", uiAddr, "err", err)
@@ -39,7 +39,7 @@ func startUI(src prSource, graph graphSource, edits *edgeStore, pair *pairer, na
 		return "", err
 	}
 	go func() {
-		if err := http.Serve(ln, uiHandler(ln.Addr().String(), src, graph, edits, pair, nats, set)); err != nil {
+		if err := http.Serve(ln, uiHandler(ln.Addr().String(), src, graph, edits, pair, nats)); err != nil {
 			slog.Warn("serve ui", "err", err)
 		}
 	}()
@@ -52,7 +52,7 @@ func uiURL(ln net.Listener) string {
 
 const maxEditBody = 16 << 10
 
-func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore, pair *pairer, nats *natsConfig, set settingsBackend) http.Handler {
+func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore, pair *pairer, nats *natsConfig) http.Handler {
 	dist, _ := fs.Sub(webDist, "web/dist")
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(dist))
@@ -72,19 +72,13 @@ func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore, p
 	}
 	mux.HandleFunc("GET /nats", natsPage)
 	mux.HandleFunc("GET /nats/{$}", natsPage)
-	settingsPage := func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, dist, "settings.html")
-	}
-	mux.HandleFunc("GET /settings", settingsPage)
-	mux.HandleFunc("GET /settings/{$}", settingsPage)
+	// Only the settings window shows the settings. See settingsHandler.
+	mux.Handle("GET /settings.html", http.NotFoundHandler())
 	if pair != nil {
 		pair.routes(mux, host)
 	}
 	if nats != nil {
 		nats.routes(mux, host)
-	}
-	if set != nil {
-		settingsRoutes(mux, host, set)
 	}
 	mux.HandleFunc("GET /api/prs", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

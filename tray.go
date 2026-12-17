@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -36,14 +37,16 @@ type tray struct {
 	rows     [rowCount]*row
 	seenOrgs map[string]bool // every org seen since start, for the Skip orgs list
 
-	app         *application.App
-	icon        *application.SystemTray
-	status      *application.MenuItem
-	mute        *application.MenuItem
-	refresh     chan struct{}
-	uiMu        sync.Mutex
-	uiURL       string // empty until the first click on Open UI, Open Graph or Settings…; guarded by uiMu
-	settingsWin *application.WebviewWindow
+	app          *application.App
+	icon         *application.SystemTray
+	status       *application.MenuItem
+	mute         *application.MenuItem
+	refresh      chan struct{}
+	uiMu         sync.Mutex
+	uiURL        string // empty until the first click on Open UI, Open Graph or Settings…; guarded by uiMu
+	settingsWin  *application.WebviewWindow
+	settingsOnce sync.Once
+	settingsSrv  http.Handler
 
 	// The web UI reads the result of the last poll, so it shows what the menu shows.
 	snap    *Snapshot
@@ -70,6 +73,11 @@ func runTray(s Settings) {
 		Description: "honk: PRs that wait on you",
 		Mac:         application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
 		OnShutdown:  t.onExit,
+		// onReady makes t.nats, so the handler reads it at the first request.
+		Assets: application.AssetOptions{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.settingsOnce.Do(func() { t.settingsSrv = settingsHandler(t, t.nats) })
+			t.settingsSrv.ServeHTTP(w, r)
+		})},
 	})
 	t.icon = t.app.SystemTray.New()
 	t.onReady()
@@ -156,7 +164,7 @@ func (t *tray) startUI() bool {
 	t.uiMu.Lock()
 	defer t.uiMu.Unlock()
 	if t.uiURL == "" {
-		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats, t)
+		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats)
 		if err != nil {
 			slog.Warn("start ui", "err", err)
 			return false
@@ -178,14 +186,11 @@ func (t *tray) openUI(path string) {
 // openSettings shows the settings page in a window of its own. A close
 // hides the window, so the next open is fast and keeps its place.
 func (t *tray) openSettings() {
-	if !t.startUI() {
-		return
-	}
 	if t.settingsWin == nil {
 		t.settingsWin = t.app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name:      "settings",
 			Title:     "honk settings",
-			URL:       t.uiURL + "settings?window",
+			URL:       "/",
 			Width:     720,
 			Height:    820,
 			MinWidth:  480,

@@ -1,5 +1,5 @@
 import gooseIcon from "../honk.svg";
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { checkUpdate, fetchSettings, openPage, patchSettings, setLogin, unpair, type Settings, type SettingsView } from "./api.ts";
 import {
   daySummary,
@@ -17,10 +17,6 @@ import {
 import { fetchNats, type NatsStatus } from "../nats/api.ts";
 
 const msg = (e: unknown) => String(e instanceof Error ? e.message : e);
-
-// honk opens the page in its own window with ?window. That window shows
-// only the settings, so the page leaves out the tabs to the other pages.
-const inWindow = new URLSearchParams(location.search).has("window");
 
 type Saved = "" | "saving" | "saved";
 
@@ -74,19 +70,6 @@ export default function SettingsApp() {
     <div className="app">
       <header className="top">
         <h1><img src={gooseIcon} alt="" style={{ width: "1.25em", verticalAlign: "-.25em" }} /> honk</h1>
-        {!inWindow && (
-          <nav className="tabs">
-            <a className="tab" href="/">
-              Inbox
-            </a>
-            <a className="tab" href="/graph">
-              Graph
-            </a>
-            <a className="tab on" href="/settings">
-              Settings
-            </a>
-          </nav>
-        )}
         <span className={`saved is-${saved}`} aria-live="polite">
           {saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}
         </span>
@@ -290,17 +273,11 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange:
   );
 }
 
-// PageLink opens another honk page. In the settings window, honk opens it in
-// the browser, so the window keeps the settings.
+// PageLink asks honk to open one of its pages in the browser.
 function PageLink({ page, children }: { page: "nats" | "pair"; children: ReactNode }) {
-  const open = (e: MouseEvent) => {
-    if (!inWindow) return;
-    e.preventDefault();
-    openPage(page).catch(() => (location.href = `/${page}`));
-  };
   return (
-    <a className="button" href={`/${page}`} onClick={open}>
+    <button className="button" onClick={() => void openPage(page)}>
       {children}
-    </a>
+    </button>
   );
 }

@@ -90,7 +90,7 @@ export default function PairApp() {
         )}
         {code !== "" && status.state === "done" && (
           <p className="ok">
-            Done. Paired {status.name || "the phone"}. You can unpair it in <a href="/settings">Settings</a>, Phones. Unpairing removes the phone from honk but does not revoke the NATS user.
+            Done. Paired {status.name || "the phone"}. You can unpair it in honk’s Settings, under Phones. Unpairing removes the phone from honk but does not revoke the NATS user.
           </p>
         )}
         {code !== "" && status.state === "expired" && <p className="bad">The code ran out. Press New code.</p>}
