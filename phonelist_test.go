@@ -44,6 +44,10 @@ func newListEnv(t *testing.T) *listEnv {
 	e.mac.SetDevices(1)
 	openLink(t, e.phone)
 	e.lister.sync()
+	// Without a flush, a request can reach the server before the subscription.
+	if nc, err := e.mac.conn(); err == nil {
+		nc.Flush()
+	}
 	return e
 }
 
