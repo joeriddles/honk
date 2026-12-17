@@ -56,7 +56,6 @@ type tray struct {
 	updateItem *systray.MenuItem
 	gooseText  string // what follows the goose in the menubar, such as " 2"
 	badged     bool   // an update waits, so the goose has a badge
-	iconShown  bool
 }
 
 func runTray(s Settings) {

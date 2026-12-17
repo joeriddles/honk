@@ -1,3 +1,4 @@
+import gooseIcon from "../honk.svg";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { checkUpdate, fetchSettings, patchSettings, setLogin, unpair, type Settings, type SettingsView } from "./api.ts";
 import {
@@ -68,7 +69,7 @@ export default function SettingsApp() {
   return (
     <div className="app">
       <header className="top">
-        <h1>🪿 honk</h1>
+        <h1><img src={gooseIcon} alt="" style={{ width: "1.25em", verticalAlign: "-.25em" }} /> honk</h1>
         <nav className="tabs">
           <a className="tab" href="/">
             Inbox

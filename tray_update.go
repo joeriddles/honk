@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"log/slog"
+	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"fyne.io/systray"
@@ -19,9 +19,7 @@ const (
 // until an update is ready.
 func (t *tray) addUpdateItem() {
 	t.updateItem = systray.AddMenuItem("", "")
-	if _, icon := icons(); icon != nil {
-		t.updateItem.SetTemplateIcon(icon, icon)
-	}
+	t.updateItem.SetTemplateIcon(updateItemIcon, updateItemIcon)
 	t.updateItem.Hide()
 	go func() {
 		for range t.updateItem.ClickedCh {
@@ -57,32 +55,26 @@ func (t *tray) checkUpdate() (string, error) {
 	return next, err
 }
 
-// setGoose sets the menubar to the goose and then text, such as " 2" or
-// "⚠️". When an update waits, the goose is an image with a badge. Without
-// the image, as on Linux, an arrow follows the goose.
+// Keep the count next to the icon. An error takes priority over an update.
 func (t *tray) setGoose(text string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.gooseText = text
-	icon, _ := icons()
-	switch {
-	case t.badged && icon != nil:
-		systray.SetIcon(icon)
-		t.iconShown = true
-		systray.SetTitle(text)
-		return
-	case t.iconShown:
-		// Bytes that are not an image clear the icon: systray has no call to remove it.
-		systray.SetIcon([]byte{0})
-		t.iconShown = false
+	icon := trayIcon
+	if text == "⚠️" {
+		icon = warningIcon
+		if runtime.GOOS == "darwin" {
+			text = ""
+		}
+	} else if t.badged {
+		icon = updateIcon
+		if runtime.GOOS != "darwin" {
+			text += " ⬆"
+		}
 	}
-	if t.badged {
-		text += " ⬆"
-	}
-	systray.SetTitle("🪿" + text)
+	systray.SetTemplateIcon(icon, colorIcon)
+	systray.SetTitle(text)
 }
-
-var icons = sync.OnceValues(badgeIcons)
 
 func (t *tray) renderUpdate() {
 	waits := t.updater.Ready() != "" || t.updater.Pending() != ""
