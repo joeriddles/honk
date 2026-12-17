@@ -144,3 +144,16 @@ func TestTraySaveSettingsKeepsNATSURL(t *testing.T) {
 		t.Error("a new poll interval must poll again")
 	}
 }
+
+func TestTraySettingsViewSendsEmptyLists(t *testing.T) {
+	tr := &tray{settings: DefaultSettings()}
+	b, err := json.Marshal(tr.settingsView())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"orgs":[]`, `"exclude_orgs":[]`, `"phones":[]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("view %s does not have %s", b, want)
+		}
+	}
+}

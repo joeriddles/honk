@@ -170,6 +170,7 @@ func decodeOne(w http.ResponseWriter, r *http.Request, v any) error {
 func (t *tray) settingsView() settingsView {
 	t.mu.Lock()
 	s := t.settings
+	s.ExcludeOrgs = append([]string{}, s.ExcludeOrgs...) // the page reads null as an error
 	orgs := slices.Clone(s.ExcludeOrgs)
 	for o := range t.seenOrgs {
 		if !containsFold(orgs, o) {
