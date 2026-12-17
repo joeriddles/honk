@@ -15,3 +15,6 @@ web/node_modules/
 
 # recordings
 /media
+
+# NATS account, built in with -tags natscreds
+/natscreds/

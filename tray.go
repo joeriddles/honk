@@ -24,6 +24,7 @@ type row struct {
 type tray struct {
 	state  *State
 	sounds *Sounds
+	link   *natsLink
 
 	mu       sync.Mutex
 	settings Settings
@@ -72,6 +73,7 @@ func (t *tray) onReady() {
 	if t.sounds, err = WriteSounds(); err != nil {
 		slog.Warn("write sounds", "err", err)
 	}
+	t.link = startLink(newDeviceStore(devicesPath()))
 
 	for i := range t.rows {
 		r := &row{item: systray.AddMenuItem("", "")}

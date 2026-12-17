@@ -47,6 +47,16 @@ Click **Open Graph** in the menu.
   <img alt="The honk graph: PRs in repo boxes, with arrows from each dependency to the PR that waits on it" src="docs/graph-light.png">
 </picture>
 
+## The phone link
+
+A build can carry the shared NATS account for the phone PWA. Put the user creds in `natscreds/honk.creds` and the server URL in `natscreds/honk.url`. Neither file is in git. Then build with the `natscreds` tag:
+
+```bash
+go build -tags natscreds -o honk .
+```
+
+`task app` and `task build` add the tag when `natscreds/honk.creds` exists. Without the files, honk never opens a NATS connection. It opens one only while you pair a phone or when a phone is paired.
+
 ## Claude Code
 
 Run `task mcp`, then ask Claude Code *"check on my open PRs"*.

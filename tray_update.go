@@ -154,6 +154,9 @@ func (t *tray) restartToUpdate() {
 
 // onExit installs a ready update when you quit, so the next start runs it.
 func (t *tray) onExit() {
+	if t.link != nil {
+		t.link.Close()
+	}
 	if t.updater != nil {
 		if ok, err := t.updater.Install(); err != nil {
 			slog.Warn("install update on quit", "err", err)
