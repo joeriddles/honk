@@ -19,6 +19,27 @@ tasks:
       - npm ci
       - npm run build
 
+  # The phone PWA, for GitHub Pages. It builds into web/dist-mobile, so Go does not embed it.
+  web-mobile:
+    dir: web
+    deps: [mobile-icons]
+    sources: [src/**/*, mobile.html, mobile-public/*, package.json, package-lock.json, vite.config.ts, tsconfig.json]
+    generates: [dist-mobile/index.html]
+    cmds:
+      - npm ci
+      - npm run build:mobile
+
+  # The PWA icons, from the same goose as the app icon.
+  mobile-icons:
+    sources: [tools/icon.swift]
+    generates: [web/mobile-public/icon-180.png, web/mobile-public/icon-192.png, web/mobile-public/icon-512.png]
+    cmds:
+      - swift tools/icon.swift web/mobile-public/icon-1024.png full
+      - sips -z 512 512 web/mobile-public/icon-1024.png --out web/mobile-public/icon-512.png >/dev/null
+      - sips -z 192 192 web/mobile-public/icon-1024.png --out web/mobile-public/icon-192.png >/dev/null
+      - sips -z 180 180 web/mobile-public/icon-1024.png --out web/mobile-public/icon-180.png >/dev/null
+      - rm web/mobile-public/icon-1024.png
+
   build:
     deps: [web]
     cmds:
@@ -156,4 +177,4 @@ tasks:
 
   clean:
     cmds:
-      - rm -rf honk {{.APP}} honk.app.zip honk.dmg honk.icns honk.iconset web/dist web/node_modules
+      - rm -rf honk {{.APP}} honk.app.zip honk.dmg honk.icns honk.iconset web/dist web/dist-mobile web/mobile-public/icon-*.png web/node_modules

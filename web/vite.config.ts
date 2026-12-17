@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const honk = process.env.HONK_URL ?? "http://127.0.0.1:4665";
@@ -8,15 +8,9 @@ const honk = process.env.HONK_URL ?? "http://127.0.0.1:4665";
 // the Host header, so the proxy also sets Origin to honk's address. It does this
 // only for a page of this dev server on localhost or 127.0.0.1, so a page on
 // another site still fails.
-export default defineConfig({
-  plugins: [react()],
-  build: {
-    // ELK alone is about 1.5 MB.
-    chunkSizeWarningLimit: 2000,
-    rolldownOptions: {
-      input: { index: "index.html", graph: "graph.html" },
-    },
-  },
+export default defineConfig(({ mode }) => ({
+  plugins: mode === "mobile" ? [react(), mobileIndex()] : [react()],
+  ...(mode === "mobile" ? mobile : desktop),
   server: {
     proxy: {
       "/api": {
@@ -35,4 +29,39 @@ export default defineConfig({
       },
     },
   },
-});
+}));
+
+const desktop = {
+  build: {
+    // ELK alone is about 1.5 MB.
+    chunkSizeWarningLimit: 2000,
+    rolldownOptions: {
+      input: { index: "index.html", graph: "graph.html" },
+    },
+  },
+};
+
+// `vite build --mode mobile` builds the phone PWA for GitHub Pages. It writes to
+// dist-mobile, not dist, so the honk binary does not embed the PWA.
+const mobile = {
+  base: "/honk/",
+  publicDir: "mobile-public",
+  build: {
+    outDir: "dist-mobile",
+    rolldownOptions: {
+      input: { mobile: "mobile.html" },
+    },
+  },
+};
+
+// GitHub Pages serves index.html at /honk/, so the mobile page takes that name.
+function mobileIndex(): Plugin {
+  return {
+    name: "honk-mobile-index",
+    enforce: "post",
+    generateBundle(_, bundle) {
+      const page = bundle["mobile.html"];
+      if (page) page.fileName = "index.html";
+    },
+  };
+}
