@@ -1,0 +1,6 @@
+{
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "plaintext": "honk honk",
+  "box": "a0a1a2a3a4a5a6a7a8a9aaab8e77124665a36dd109db25f1b7171d4fe96657006cd9470065"
+}
