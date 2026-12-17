@@ -65,6 +65,15 @@ func (t *tray) buildSettings() {
 	t.toggle(menu, "Honk for team reviews", s.TeamHonk, true, func(s *Settings, on bool) { s.TeamHonk = on })
 	t.toggle(menu, "Group PRs by repo", s.GroupByRepo, false, func(s *Settings, on bool) { s.GroupByRepo = on })
 
+	menu.AddSeparator()
+	nats := menu.AddSubMenuItem("NATS…", "Import the NATS creds for the phone link")
+	go func() {
+		for range nats.ClickedCh {
+			t.openUI("nats")
+		}
+	}()
+	t.phonesMenu(menu)
+
 	if loginSupported() {
 		menu.AddSeparator()
 		login := menu.AddSubMenuItemCheckbox("Start at login", "", loginEnabled())

@@ -2,10 +2,15 @@
 // pond-colored squircle. `task app` runs it, so the repo holds no emoji art.
 //
 //   swift tools/icon.swift out.png
+//   swift tools/icon.swift out.png full
+//
+// "full" draws an opaque, full-bleed square for the PWA. iOS and Android mask
+// it themselves, and iOS fills transparent pixels with black.
 import AppKit
 
 let size: CGFloat = 1024
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "icon.png"
+let full = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "full"
 
 guard let rep = NSBitmapImageRep(
     bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size),
@@ -17,8 +22,9 @@ NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
 // Apple's icon grid: an 824 pt body with a 100 pt margin on each side.
-let body = NSRect(x: 100, y: 100, width: 824, height: 824)
-let shape = NSBezierPath(roundedRect: body, xRadius: 185, yRadius: 185)
+let body = full ? NSRect(x: 0, y: 0, width: size, height: size) : NSRect(x: 100, y: 100, width: 824, height: 824)
+let radius: CGFloat = full ? 0 : 185
+let shape = NSBezierPath(roundedRect: body, xRadius: radius, yRadius: radius)
 
 // A drop shadow under the body, like the system icons.
 NSGraphicsContext.saveGraphicsState()
@@ -26,7 +32,7 @@ let shadow = NSShadow()
 shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
 shadow.shadowOffset = NSSize(width: 0, height: -10)
 shadow.shadowBlurRadius = 20
-shadow.set()
+if !full { shadow.set() }
 NSColor(srgbRed: 0.10, green: 0.45, blue: 0.62, alpha: 1).setFill()
 shape.fill()
 NSGraphicsContext.restoreGraphicsState()

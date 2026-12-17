@@ -13,11 +13,33 @@ tasks:
   # The web UI is a React app in web/. Go embeds its build, web/dist.
   web:
     dir: web
-    sources: [src/**/*, index.html, graph.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, tsconfig.test.json]
-    generates: [dist/index.html, dist/graph.html]
+    sources: [src/**/*, index.html, graph.html, pair.html, nats.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, tsconfig.test.json]
+    generates: [dist/index.html, dist/graph.html, dist/pair.html, dist/nats.html]
     cmds:
       - npm ci
       - npm run build
+
+  # The phone PWA, for GitHub Pages. It builds into web/dist-mobile, so Go does not embed it.
+  web-mobile:
+    dir: web
+    sources: [src/**/*, mobile.html, mobile-public/*, package.json, package-lock.json, vite.config.ts, tsconfig.json]
+    generates: [dist-mobile/index.html]
+    cmds:
+      - npm ci
+      - npm run build:mobile
+
+  # The PWA icons, from web/mobile-public/favicon.svg. The PNGs are in git, so no build runs this.
+  # Run it by hand after a change to favicon.svg. It needs rsvg-convert (brew install librsvg).
+  # The maskable icon scales the goose to 60% on a full-bleed fill, inside the 40% safe-zone circle.
+  mobile-icons:
+    dir: web/mobile-public
+    sources: [favicon.svg]
+    generates: [icon-180.png, icon-192.png, icon-512.png, icon-512-maskable.png]
+    cmds:
+      - rsvg-convert -w 180 -h 180 favicon.svg -o icon-180.png
+      - rsvg-convert -w 192 -h 192 favicon.svg -o icon-192.png
+      - rsvg-convert -w 512 -h 512 favicon.svg -o icon-512.png
+      - rsvg-convert -w 307 -h 307 --page-width 512 --page-height 512 --left 102 --top 102 -b '#446ac4' favicon.svg -o icon-512-maskable.png
 
   build:
     deps: [web]
@@ -156,4 +178,4 @@ tasks:
 
   clean:
     cmds:
-      - rm -rf honk {{.APP}} honk.app.zip honk.dmg honk.icns honk.iconset web/dist web/node_modules
+      - rm -rf honk {{.APP}} honk.app.zip honk.dmg honk.icns honk.iconset web/dist web/dist-mobile web/node_modules

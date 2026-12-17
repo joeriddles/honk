@@ -1,0 +1,10 @@
+{
+  "review": { "icon": "👀", "incoming": true },
+  "re-review": { "icon": "🔁", "incoming": true },
+  "mention": { "icon": "💬", "incoming": true },
+  "team review": { "icon": "👥", "incoming": true },
+  "fix conflict": { "icon": "⚔️", "incoming": false },
+  "fix tests": { "icon": "🪳", "incoming": false },
+  "respond": { "icon": "🪚", "incoming": false },
+  "merge": { "icon": "✅", "incoming": false }
+}

@@ -6,6 +6,8 @@ honk.app.zip
 honk.icns
 honk.iconset/
 web/dist/
+web/dist-mobile/
+web/.env.mobile.local
 web/node_modules/
 
 # OS
@@ -13,3 +15,6 @@ web/node_modules/
 
 # recordings
 /media
+
+# Old local NATS files. honk now keeps creds in the Keychain.
+/natscreds/

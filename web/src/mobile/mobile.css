@@ -1,0 +1,326 @@
+/* Tokens come from honk.codes (style.css). The site is light only, so the dark set
+   is new: the same pond palette on a night-blue bank. */
+:root {
+  color-scheme: light dark;
+  --bank: #fcf6e9;
+  --ink: #182746;
+  --muted: #4d5f66;
+  --pond: #4065bc;
+  --pond-d: #304f99;
+  --beak: #ff8a1f;
+  --beak-d: #b84e00;
+  --card: #fffaf0;
+  --line: #18274626;
+  --accent: var(--beak-d);
+  --link: var(--pond-d);
+  --err: #b3261e;
+  --btn: #ffbf43;
+  --btn-hover: #ffe196;
+  --btn-ink: #182746;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: ui-rounded, "SF Pro Rounded", "Avenir Next", Avenir, "Trebuchet MS", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 24px;
+  --shadow: 0 0.4rem 1.2rem #18274622;
+  font-family: var(--sans);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bank: #0f1a30;
+    --ink: #fcf6e9;
+    --muted: #b4c0c8;
+    --card: #182746;
+    --line: #fcf6e929;
+    --accent: #ffbf43;
+    --link: #8fd6e6;
+    --err: #ff9e8e;
+    --shadow: 0 0.4rem 1.2rem #0008;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--bank);
+}
+body {
+  margin: 0;
+  background: var(--bank);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible {
+  outline: 3px solid var(--beak);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.m {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
+  line-height: 1.5;
+  font-size: 1.0625rem;
+}
+:where(.m) p {
+  margin: 0 0 1em;
+}
+.m h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--pond), var(--pond-d));
+  color: #fff6e0;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.055em;
+  box-shadow: var(--shadow);
+}
+.m h1 .goose {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px #fff6e03d;
+}
+.m ol {
+  padding-left: 1.5rem;
+}
+.m ol li {
+  margin-bottom: 0.4rem;
+}
+.m button {
+  font: inherit;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0.7rem 1.45rem;
+  border-radius: 999px;
+  border: 0;
+  background: var(--btn);
+  color: var(--btn-ink);
+  cursor: pointer;
+}
+.m button:active:not(:disabled) {
+  background: var(--btn-hover);
+}
+.m button:disabled {
+  opacity: 0.55;
+}
+.m button.link {
+  background: none;
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 2px;
+  min-height: 0;
+  padding: 0;
+  position: relative;
+}
+.m button.link::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}
+.m textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  font: 16px/1.4 var(--mono);
+  color: var(--ink);
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+}
+.m video {
+  border-radius: 20px;
+}
+.muted {
+  color: var(--muted);
+}
+.err {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.status {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.foot {
+  margin-top: 2rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.foot button.link {
+  font-size: inherit;
+}
+.empty {
+  text-align: center;
+  margin-top: 1rem;
+  padding: 1.5rem 1rem;
+  background: var(--card);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+.prs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.prs .sec {
+  margin: 1.5rem 0 0.35rem;
+  font: 700 0.8rem/1.3 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.prs .repo,
+.prs .stack {
+  margin: 0.8rem 0 0.2rem;
+  font: 0.85rem var(--mono);
+  color: var(--muted);
+}
+.prs .stack.in {
+  padding-left: 0.5rem;
+}
+.prs .pr a,
+.prs .pr .pl {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.prs .pr.in1 a,
+.prs .pr.in1 .pl {
+  padding-left: 0.5rem;
+}
+.prs .pr.in2 a,
+.prs .pr.in2 .pl {
+  padding-left: 1.4rem;
+}
+.prs .ic {
+  flex: none;
+}
+.prs .tx {
+  flex: 1;
+  min-width: 0;
+}
+.prs .ti {
+  display: block;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.prs .su {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.prs .mk {
+  flex: none;
+  text-align: right;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.prs .ag {
+  display: block;
+}
+
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+.ptr {
+  position: relative;
+  /* Clip the indicator above the list, so it never covers the heading. */
+  clip-path: inset(0 -100vw -300vh -100vw);
+}
+.ptr-ind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.ptr-ind,
+.ptr-body {
+  transition: transform 0.25s ease-out;
+}
+.ptr.drag .ptr-ind,
+.ptr.drag .ptr-body {
+  transition: none;
+}
+.ptr-arrow {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.ptr-arrow.up {
+  transform: rotate(180deg);
+}
+.ptr-spin {
+  width: 1rem;
+  height: 1rem;
+  box-sizing: border-box;
+  border: 2px solid var(--line);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  animation: ptr-rot 0.8s linear infinite;
+}
+@keyframes ptr-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ptr-spin {
+    border-color: var(--muted);
+  }
+}
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.status-row .status,
+.status-row .err {
+  flex: 1;
+  margin: 0;
+  text-align: left;
+}
+.m .linkbtn {
+  min-height: 44px;
+  padding: 0.25rem 1rem;
+  background: none;
+  color: var(--link);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.m .linkbtn:disabled {
+  color: var(--muted);
+}

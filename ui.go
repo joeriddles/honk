@@ -29,7 +29,7 @@ const uiAddr = "127.0.0.1:4665"
 // startUI serves the web UI on 127.0.0.1 in the background and returns its URL.
 // The page talks only to this server, never to GitHub. When another program
 // holds uiAddr, honk takes any free port.
-func startUI(src prSource, graph graphSource, edits *edgeStore) (string, error) {
+func startUI(src prSource, graph graphSource, edits *edgeStore, pair *pairer, nats *natsConfig) (string, error) {
 	ln, err := net.Listen("tcp", uiAddr)
 	if err != nil {
 		slog.Warn("ui port in use, taking a free port", "addr", uiAddr, "err", err)
@@ -39,7 +39,7 @@ func startUI(src prSource, graph graphSource, edits *edgeStore) (string, error) 
 		return "", err
 	}
 	go func() {
-		if err := http.Serve(ln, uiHandler(ln.Addr().String(), src, graph, edits)); err != nil {
+		if err := http.Serve(ln, uiHandler(ln.Addr().String(), src, graph, edits, pair, nats)); err != nil {
 			slog.Warn("serve ui", "err", err)
 		}
 	}()
@@ -52,7 +52,7 @@ func uiURL(ln net.Listener) string {
 
 const maxEditBody = 16 << 10
 
-func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore) http.Handler {
+func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore, pair *pairer, nats *natsConfig) http.Handler {
 	dist, _ := fs.Sub(webDist, "web/dist")
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(dist))
@@ -62,6 +62,22 @@ func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore) h
 	}
 	mux.HandleFunc("GET /graph", graphPage)
 	mux.HandleFunc("GET /graph/{$}", graphPage)
+	pairPage := func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, dist, "pair.html")
+	}
+	mux.HandleFunc("GET /pair", pairPage)
+	mux.HandleFunc("GET /pair/{$}", pairPage)
+	natsPage := func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, dist, "nats.html")
+	}
+	mux.HandleFunc("GET /nats", natsPage)
+	mux.HandleFunc("GET /nats/{$}", natsPage)
+	if pair != nil {
+		pair.routes(mux, host)
+	}
+	if nats != nil {
+		nats.routes(mux, host)
+	}
 	mux.HandleFunc("GET /api/prs", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := src(r.Context(), q.Get("idle") == "1", q.Get("refresh") == "1")

@@ -24,13 +24,20 @@ type row struct {
 type tray struct {
 	state  *State
 	sounds *Sounds
+	link   *natsLink
+	nats   *natsConfig
+	pair   *pairer
+	push   *pusher
+	lists  *lister
+	phones [phoneSlots]*phoneSlot
 
-	mu       sync.Mutex
-	settings Settings
-	rows     [rowCount]*row
-	seenOrgs map[string]bool // every org seen since start, for the Skip orgs menu
-	orgsSub  *systray.MenuItem
-	orgRows  [orgSlots]*orgSlot
+	mu        sync.Mutex
+	settings  Settings
+	rows      [rowCount]*row
+	seenOrgs  map[string]bool // every org seen since start, for the Skip orgs menu
+	orgsSub   *systray.MenuItem
+	phonesSub *systray.MenuItem
+	orgRows   [orgSlots]*orgSlot
 
 	status  *systray.MenuItem
 	mute    *systray.MenuItem
@@ -43,6 +50,7 @@ type tray struct {
 	actions []Action // what the menu shows, so a settings change can draw it again
 	shownAt time.Time
 	polled  chan struct{} // closed at the end of each poll
+	polling bool          // a poll runs now
 
 	deps  *DepReader
 	links *LinkReader
@@ -72,6 +80,28 @@ func (t *tray) onReady() {
 	if t.sounds, err = WriteSounds(); err != nil {
 		slog.Warn("write sounds", "err", err)
 	}
+	store := newDeviceStore(devicesPath())
+	t.nats = newNatsConfig(newCredStore(), t.settings.NATSURL, func(u string) {
+		t.change(func(s *Settings) { s.NATSURL = u }, false)
+	})
+	t.link = startLink(store, natsAccount{URL: t.settings.NATSURL})
+	t.nats.link = t.link
+	t.lists = newLister(t.link, store, t.listSnapshot, t.renderPhones)
+	t.lists.pollNow = t.pollNow
+	t.pair = newPairer(t.link, store, func() {
+		t.renderPhones()
+		t.lists.Sync()
+	})
+	t.nats.reset = func() {
+		t.pair.Reset()
+		t.lists.Reset()
+	}
+	t.nats.changed = func() {
+		t.renderPhones()
+		t.lists.Sync()
+	}
+	t.push = newPusher(store, t.renderPhones)
+	t.lists.Sync()
 
 	for i := range t.rows {
 		r := &row{item: systray.AddMenuItem("", "")}
@@ -130,6 +160,9 @@ func (t *tray) onReady() {
 		}
 	}()
 
+	// The Keychain may ask the user to allow the read, so it must not hold
+	// up the menu.
+	go t.nats.Load()
 	go t.loop()
 	go t.updateLoop()
 }
@@ -138,7 +171,7 @@ func (t *tray) onReady() {
 // at path. Both pages share the server, so they share one origin.
 func (t *tray) openUI(path string) {
 	if t.uiURL == "" {
-		u, err := startUI(t.prList, t.graphInput, t.edits)
+		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats)
 		if err != nil {
 			slog.Warn("start ui", "err", err)
 			return
@@ -176,6 +209,18 @@ func (t *tray) prList(ctx context.Context, includeIdle, refresh bool) (PRList, e
 	return buildPRList(snap, time.Now(), t.settingsNow().Options(), includeIdle, seen), nil
 }
 
+// listSnapshot is the menu list for phones. It reads the last poll and never
+// starts one.
+func (t *tray) listSnapshot() (listSnapshot, bool) {
+	t.mu.Lock()
+	as, at, byRepo := t.actions, t.shownAt, t.settings.GroupByRepo
+	t.mu.Unlock()
+	if at.IsZero() {
+		return listSnapshot{}, false
+	}
+	return buildListSnapshot(as, at, byRepo), true
+}
+
 // graphInput is what the graph page shows: the last snapshot and the
 // dependency graph. It does not poll.
 func (t *tray) graphInput() graphInput {
@@ -190,6 +235,25 @@ func (t *tray) poke() {
 	case t.refresh <- struct{}{}:
 	default:
 	}
+}
+
+// pollNow waits for a poll that ends after the call. It joins a poll that
+// runs now, or else asks the loop for one. It gives the error of that poll.
+func (t *tray) pollNow(ctx context.Context) error {
+	t.mu.Lock()
+	done, running := t.polled, t.polling
+	t.mu.Unlock()
+	if !running {
+		t.poke()
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.pollErr
 }
 
 func (t *tray) loop() {
@@ -207,6 +271,9 @@ func (t *tray) loop() {
 			}
 		}
 		var err error
+		t.mu.Lock()
+		t.polling = true
+		t.mu.Unlock()
 		if client != nil {
 			if err = t.poll(ctx, client); err != nil {
 				t.fail(err)
@@ -215,6 +282,7 @@ func (t *tray) loop() {
 		}
 		t.mu.Lock()
 		t.pollErr = err
+		t.polling = false
 		close(t.polled)
 		t.polled = make(chan struct{})
 		t.mu.Unlock()
@@ -262,6 +330,7 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 
 	slog.Info("poll", "user", snap.Me, "actions", len(actions), "new", len(fresh), "remind", remind, "rate_left", snap.RateRemaining)
 	t.render(actions, now)
+	go t.lists.Publish()
 	t.renderOrgs()
 	t.status.SetTitle(fmt.Sprintf("@%s · checked %s", snap.Me, now.Format("15:04")))
 	go t.readDeps(githubDeps{c}, snap)
@@ -271,9 +340,9 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 	switch {
 	case muted:
 	case len(fresh) > 0:
-		t.alert(fresh, false, s.Options())
+		t.alert(fresh, len(actions), false, s.Options(), now)
 	case remind:
-		t.alert(actions, true, s.Options())
+		t.alert(actions, len(actions), true, s.Options(), now)
 	}
 	return nil
 }
@@ -325,9 +394,10 @@ func (t *tray) depGraph() DepGraph {
 	return t.deps.Graph().with(t.links.Graph()).ForOrgs(t.depOrgs())
 }
 
-// alert makes one sound and one notification for a batch of actions.
-// A honk wins over a chirp.
-func (t *tray) alert(as []Action, reminder bool, opt Options) {
+// alert makes one sound, one notification and one push to each phone for a
+// batch of actions. A honk wins over a chirp. waiting counts all PRs that
+// wait on you.
+func (t *tray) alert(as []Action, waiting int, reminder bool, opt Options, at time.Time) {
 	honk := false
 	for _, a := range as {
 		if a.Honks(opt) {
@@ -343,6 +413,7 @@ func (t *tray) alert(as []Action, reminder bool, opt Options) {
 		}
 	}
 	go Notify(as, reminder)
+	t.push.PushAt(as, waiting, reminder, honk, at)
 }
 
 func (t *tray) fail(err error) {
@@ -379,6 +450,7 @@ func (t *tray) rerender() {
 	t.mu.Unlock()
 	if !now.IsZero() {
 		t.render(as, now)
+		go t.lists.Publish() // a changed setting changes the list
 	}
 }
 
