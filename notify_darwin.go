@@ -51,6 +51,12 @@ func postNotification(title, body, url string) {
 	}
 }
 
+// honkOpenMenu runs on the main thread, and Wails waits for the main thread
+// to open the menu, so the open runs on a goroutine.
+//
+//export honkOpenMenu
+func honkOpenMenu() { go openMenu() }
+
 //export honkNotifyLog
 func honkNotifyLog(msg *C.char) {
 	slog.Info("notifications: " + C.GoString(msg))

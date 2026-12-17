@@ -8,11 +8,6 @@
 
 #include "_cgo_export.h"
 
-// show_menu opens the menubar menu. fyne.io/systray defines it in
-// systray_darwin.m and runs it on the main thread. It is not public API, so a
-// new systray version can remove it; go.mod pins the version.
-extern void show_menu(void);
-
 static void honkLog(NSString *msg) { honkNotifyLog((char *)msg.UTF8String); }
 
 @interface HonkNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
@@ -38,7 +33,7 @@ static void honkLog(NSString *msg) { honkNotifyLog((char *)msg.UTF8String); }
       [[NSWorkspace sharedWorkspace] openURL:url];
     }
   } else {
-    show_menu();
+    honkOpenMenu();
   }
   done();
 }

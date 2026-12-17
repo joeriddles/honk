@@ -1,3 +1,4 @@
+import gooseIcon from "../honk.svg";
 import {
   useCallback,
   useEffect,
@@ -956,7 +957,7 @@ function GraphPage() {
   return (
     <div className="graph-page">
       <header>
-        <h1>🪿 honk</h1>
+        <h1><img src={gooseIcon} alt="" style={{ width: "1.25em", verticalAlign: "-.25em" }} /> honk</h1>
         {graph && <span className="me">@{graph.me}</span>}
         <a className="nav" href="/">
           ← PRs

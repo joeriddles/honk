@@ -72,6 +72,8 @@ func uiHandler(host string, src prSource, graph graphSource, edits *edgeStore, p
 	}
 	mux.HandleFunc("GET /nats", natsPage)
 	mux.HandleFunc("GET /nats/{$}", natsPage)
+	// Only the settings window shows the settings. See settingsHandler.
+	mux.Handle("GET /settings.html", http.NotFoundHandler())
 	if pair != nil {
 		pair.routes(mux, host)
 	}

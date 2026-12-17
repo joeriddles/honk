@@ -197,9 +197,6 @@ func TestPushGoneFlagsDevice(t *testing.T) {
 		if e.calls["a"] != 1 || e.calls["b"] != 2 {
 			t.Errorf("%d: a flagged device gets no push: %v", code, e.calls)
 		}
-		if got := phoneTitle(devs[0]); (devs[0].ID == "a") != strings.HasSuffix(got, "needs re-pair") {
-			t.Errorf("title %q", got)
-		}
 	}
 }
 

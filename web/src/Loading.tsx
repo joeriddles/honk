@@ -1,3 +1,4 @@
+import gooseIcon from "./honk.svg";
 import type { ReactNode } from "react";
 import "./loading.css";
 
@@ -8,7 +9,7 @@ export function Loading({ title, note, steps, children }: { title: string; note?
   return (
     <div className="loading" role="status" aria-live="polite">
       <div className="loading-goose" aria-hidden="true">
-        🪿
+        <img src={gooseIcon} alt="" width="48" height="48" />
       </div>
       <p className="loading-title">{title}</p>
       {note && <p className="loading-note">{note}</p>}
