@@ -20,7 +20,7 @@ import (
 
 // vapidSubject is the sub claim of each VAPID token. Apple refuses a token
 // without a valid sub. It is the Pages URL, so no email leaves the Mac.
-const vapidSubject = "https://joeriddles.github.io/honk/"
+const vapidSubject = "https://app.honk.codes/"
 
 // secret is key material. It shows as [redacted] in fmt, slog and JSON, so
 // no log handler can show it. Only devices.json holds the bytes, through

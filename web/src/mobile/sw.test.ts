@@ -73,7 +73,7 @@ function load(idb = fakeIndexedDB()) {
       openWindow: async (u: string) => void opened.push(u),
     },
     registration: {
-      scope: "https://example.invalid/honk/",
+      scope: "https://example.invalid/",
       showNotification: async (title: string, opts: never) => void shown.push({ title, opts }),
     },
     navigator: { setAppBadge: async (n: number) => void badges.push(n) },
@@ -140,8 +140,8 @@ test("a tap opens a GitHub URL, or the app for a batch", async () => {
   await tap(sw, "https://evil.invalid/");
   assert.deepEqual(sw.opened, [
     "https://github.com/o/r/pull/1",
-    "https://example.invalid/honk/",
-    "https://example.invalid/honk/",
+    "https://example.invalid/",
+    "https://example.invalid/",
   ]);
 });
 

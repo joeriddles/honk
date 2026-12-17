@@ -44,7 +44,7 @@ const desktop = {
 // `vite build --mode mobile` builds the phone PWA for GitHub Pages. It writes to
 // dist-mobile, not dist, so the honk binary does not embed the PWA.
 const mobile = {
-  base: "/honk/",
+  base: "/",
   publicDir: "mobile-public",
   build: {
     outDir: "dist-mobile",
@@ -54,7 +54,7 @@ const mobile = {
   },
 };
 
-// GitHub Pages serves index.html at /honk/, so the mobile page takes that name.
+// GitHub Pages serves index.html at /, so the mobile page takes that name.
 function mobileIndex(): Plugin {
   return {
     name: "honk-mobile-index",
