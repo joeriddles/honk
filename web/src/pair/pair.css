@@ -44,3 +44,10 @@
 .pair .bad {
   color: var(--bad);
 }
+/* The pairing code holds a NATS user, so its QR is dense and needs room. */
+.pair .qr.big {
+  width: 26rem;
+  max-width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+}

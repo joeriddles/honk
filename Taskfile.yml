@@ -2,9 +2,6 @@ version: "3"
 
 vars:
   APP: honk.app
-  # natscreds/honk.creds and honk.url are not in git. With them, the build adds the NATS account.
-  TAGS:
-    sh: test -f natscreds/honk.creds && echo natscreds || true
   LABEL: dev.joeriddles.honk
   DEST: "{{.HOME}}/Applications"
   AGENT: "{{.HOME}}/Library/LaunchAgents/{{.LABEL}}.plist"
@@ -16,8 +13,8 @@ tasks:
   # The web UI is a React app in web/. Go embeds its build, web/dist.
   web:
     dir: web
-    sources: [src/**/*, index.html, graph.html, pair.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, tsconfig.test.json]
-    generates: [dist/index.html, dist/graph.html, dist/pair.html]
+    sources: [src/**/*, index.html, graph.html, pair.html, nats.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, tsconfig.test.json]
+    generates: [dist/index.html, dist/graph.html, dist/pair.html, dist/nats.html]
     cmds:
       - npm ci
       - npm run build
@@ -46,7 +43,7 @@ tasks:
   build:
     deps: [web]
     cmds:
-      - go build -tags '{{.TAGS}}' -o honk .
+      - go build -o honk .
 
   test:
     deps: [web]
@@ -95,8 +92,8 @@ tasks:
     cmds:
       - rm -rf {{.APP}}
       - mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
-      - CGO_ENABLED=1 GOARCH=arm64 go build -tags '{{.TAGS}}' -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-arm64 .
-      - CGO_ENABLED=1 GOARCH=amd64 go build -tags '{{.TAGS}}' -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-amd64 .
+      - CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-arm64 .
+      - CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o honk-amd64 .
       - lipo -create -output {{.APP}}/Contents/MacOS/honk honk-arm64 honk-amd64
       - rm honk-arm64 honk-amd64
       - cp honk.icns {{.APP}}/Contents/Resources/honk.icns

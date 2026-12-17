@@ -4,13 +4,17 @@
 // Format: "honk1." + base64url(JSON), no padding. The JSON has these fields:
 //   v  1
 //   u  the NATS WebSocket URL, ws:// or wss://
-//   s  the pairing subject, "honk.pair.<token>"
+//   s  the pairing subject, "honk.u.<n>.pair.<token>"
 //   d  the device id, base64url
 //   x  the xkey public key of this code, "X" + 55 base32 characters
 //   p  the VAPID public key, base64url, 65 bytes (an uncompressed P-256 point)
-// The code holds no secret. The phone makes the device key and seals it to x
-// (see xkey.ts). The device subject is "honk.d." + d. The shared NATS creds
-// are not in the payload, since the PWA bundles them.
+//   n  the NATS user name of the Mac: lowercase letters, digits and "-"
+//   j  the NATS user JWT
+//   e  the NATS user seed, "SU" + 56 base32 characters
+// The code holds the NATS user of the Mac, so the phone can connect. It holds
+// no device key. The phone makes the device key and seals it to x (see
+// xkey.ts). The device subject is "honk.u.<n>.d." + d. The user may publish
+// and subscribe only under "honk.u.<n>.".
 
 export type PairingPayload = {
   v: 1;
@@ -19,11 +23,15 @@ export type PairingPayload = {
   d: string;
   x: string;
   p: string;
+  n: string;
+  j: string;
+  e: string;
 };
 
 export const payloadPrefix = "honk1.";
-export const pairSubjectPrefix = "honk.pair.";
-export const deviceSubjectPrefix = "honk.d.";
+
+// userPrefix starts every subject of one NATS user.
+export const userPrefix = (user: string): string => `honk.u.${user}`;
 
 const b64url = /^[A-Za-z0-9_-]+$/;
 
@@ -39,8 +47,8 @@ export function toBase64Url(b: Uint8Array): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function deviceSubject(id: string): string {
-  return deviceSubjectPrefix + id;
+export function deviceSubject(user: string, id: string): string {
+  return `${userPrefix(user)}.d.${id}`;
 }
 
 export function encodePayload(p: PairingPayload): string {
@@ -82,8 +90,11 @@ export function parsePayload(text: string): PairingPayload {
   };
   const u = str("u");
   if (!validServerURL(u)) throw new Error("The pairing code has a bad server address.");
+  const n = str("n");
+  if (!/^[a-z0-9-]{1,63}$/.test(n)) throw new Error("The pairing code has a bad user name.");
   const s = str("s");
-  if (!s.startsWith(pairSubjectPrefix) || !/^[A-Za-z0-9_.-]+$/.test(s) || s.length === pairSubjectPrefix.length) {
+  const pairPrefix = `${userPrefix(n)}.pair.`;
+  if (!s.startsWith(pairPrefix) || !/^[A-Za-z0-9_.-]+$/.test(s) || s.length === pairPrefix.length) {
     throw new Error("The pairing code has a bad subject.");
   }
   const d = str("d");
@@ -97,5 +108,11 @@ export function parsePayload(text: string): PairingPayload {
   } catch {
     throw new Error("The pairing code has a bad push key.");
   }
-  return { v: 1, u, s, d, x, p };
+  const j = str("j");
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(j) || j.length > 4096) {
+    throw new Error("The pairing code has a bad NATS user.");
+  }
+  const e = str("e");
+  if (!/^SU[A-Z2-7]{56}$/.test(e)) throw new Error("The pairing code has a bad NATS key.");
+  return { v: 1, u, s, d, x, p, n, j, e };
 }

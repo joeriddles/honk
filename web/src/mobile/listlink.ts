@@ -3,7 +3,7 @@
 //                list.none when the Mac has not polled yet.
 //   push.update  request with the new push subscription. The reply is
 //                push.ok or push.error.
-// The Mac also publishes a list on honk.d.<id>.list after each poll.
+// The Mac also publishes a list on honk.u.<user>.d.<id>.list after each poll.
 import { ClockError, openEnvelope, sealEnvelope } from "./envelope.ts";
 import { readSnapshot, type ListSnapshot } from "./list.ts";
 import type { Paired, PushBody } from "./store.ts";

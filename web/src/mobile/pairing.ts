@@ -1,6 +1,7 @@
-import { credsAuthenticator, headers, wsconnect } from "@nats-io/nats-core";
+import { headers, wsconnect } from "@nats-io/nats-core";
 import { openEnvelope } from "./envelope.ts";
-import { deviceSubject, fromBase64Url, toBase64Url, type PairingPayload } from "./payload.ts";
+import { deviceSubject, fromBase64Url, type PairingPayload } from "./payload.ts";
+import { inboxPrefix, natsAuthenticator } from "./natsauth.ts";
 import { PlainError } from "./errors.ts";
 import type { Link } from "./listlink.ts";
 import { buildPairRequest, pairFromHeader } from "./xkey.ts";
@@ -10,11 +11,6 @@ import { sameBytes, withTimeout } from "./util.ts";
 // The Mac answers a good pair request with this envelope type, sealed with
 // the device key that the phone made.
 export const pairOkType = "pair.ok";
-
-// The shared account's creds are public by design (overview, section 6). The
-// build reads them from VITE_HONK_NATS_CREDS, which is not in git.
-const creds: string = import.meta.env.VITE_HONK_NATS_CREDS ?? "";
-export const hasAccount = creds !== "";
 
 const swMessage = "The app's service worker did not start. Close and reopen honk.";
 
@@ -37,12 +33,12 @@ export async function currentPush(): Promise<PushBody | null> {
 
 // openLink connects the page to NATS for the list. It reconnects on its own
 // while the page is open.
-export async function openLink(url: string): Promise<Link> {
-  if (!creds) throw new PlainError("This build has no NATS account.");
+export async function openLink(p: Paired): Promise<Link> {
+  if (!p.jwt || !p.seed || !p.user) throw new PlainError("This pairing has no NATS user, so it cannot reach your Mac. Forget this pairing below, then pair again.");
   const nc = await wsconnect({
-    servers: url,
-    authenticator: credsAuthenticator(new TextEncoder().encode(creds)),
-    inboxPrefix: "honk._INBOX." + toBase64Url(crypto.getRandomValues(new Uint8Array(9))),
+    servers: p.natsURL,
+    authenticator: natsAuthenticator(p),
+    inboxPrefix: inboxPrefix(p.user),
     name: "honk-pwa",
   });
   return {
@@ -80,14 +76,13 @@ export async function subscribePush(p: PairingPayload): Promise<PushSubscription
 // sealed to the code's xkey, and waits for pair.ok.
 // It stores the device when the Mac accepts.
 export async function pair(p: PairingPayload, sub: PushSubscription, name: string): Promise<Paired> {
-  if (!creds) throw new PlainError("This build has no NATS account.");
   const { box, from, deviceKey: key } = buildPairRequest(p.x, { name, push: pushBody(sub) });
   const hdrs = headers();
   hdrs.set(pairFromHeader, from);
   const nc = await wsconnect({
     servers: p.u,
-    authenticator: credsAuthenticator(new TextEncoder().encode(creds)),
-    inboxPrefix: "honk._INBOX." + toBase64Url(crypto.getRandomValues(new Uint8Array(9))),
+    authenticator: natsAuthenticator({ user: p.n, jwt: p.j, seed: p.e }),
+    inboxPrefix: inboxPrefix(p.n),
     name: "honk-pwa",
     reconnect: false,
   });
@@ -102,7 +97,10 @@ export async function pair(p: PairingPayload, sub: PushSubscription, name: strin
     deviceId: p.d,
     key,
     natsURL: p.u,
-    subject: deviceSubject(p.d),
+    user: p.n,
+    jwt: p.j,
+    seed: p.e,
+    subject: deviceSubject(p.n, p.d),
     name,
     pairedAt: Date.now(),
     push: pushBody(sub),

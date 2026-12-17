@@ -55,8 +55,8 @@ export default function PairApp() {
       <main className="pair">
         <h1>Pair a phone</h1>
         <p>
-          This build of honk has no NATS account, so it cannot pair a phone. Build honk with the natscreds files to turn
-          the phone link on. The README has the steps.
+          honk has no NATS creds, so it cannot pair a phone. Import your creds file in{" "}
+          <a href="/nats">Settings, NATS</a>. Ask whoever runs your honk NATS account for a user.
         </p>
       </main>
     );
@@ -81,7 +81,7 @@ export default function PairApp() {
         {error && <p className="bad">{error}</p>}
         {waiting && (
           <>
-            <Qr text={code} label="QR code that pairs the phone" />
+            <Qr text={code} label="QR code that pairs the phone" big />
             <p>Scan it with the honk app on the phone. Or copy the code below and tap Paste a code in the app.</p>
             <textarea className="code" readOnly value={code} rows={6} onFocus={(e) => e.currentTarget.select()} />
             <button onClick={copy}>{copied ? "Copied" : "Copy"}</button>
@@ -90,7 +90,7 @@ export default function PairApp() {
         )}
         {code !== "" && status.state === "done" && (
           <p className="ok">
-            Done. Paired {status.name || "the phone"}. You can unpair it in Settings, Paired Phones.
+            Done. Paired {status.name || "the phone"}. You can unpair it in Settings, Paired Phones. Unpairing removes the phone from honk but does not revoke the NATS user.
           </p>
         )}
         {code !== "" && status.state === "expired" && <p className="bad">The code ran out. Press New code.</p>}

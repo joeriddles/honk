@@ -36,7 +36,7 @@ const desktop = {
     // ELK alone is about 1.5 MB.
     chunkSizeWarningLimit: 2000,
     rolldownOptions: {
-      input: { index: "index.html", graph: "graph.html", pair: "pair.html" },
+      input: { index: "index.html", graph: "graph.html", pair: "pair.html", nats: "nats.html" },
     },
   },
 };

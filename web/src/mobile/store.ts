@@ -1,4 +1,4 @@
-// The device id, key and NATS details live in IndexedDB, since the service
+// The device id, key and NATS user live in IndexedDB, since the service
 // worker needs them too.
 import { createStore, del, get, set, update } from "idb-keyval";
 import { withPush } from "./listlink.ts";
@@ -11,7 +11,10 @@ export type Paired = {
   deviceId: string;
   key: Uint8Array<ArrayBuffer>;
   natsURL: string;
-  subject: string; // honk.d.<device id>
+  user: string; // the NATS user name of the Mac
+  jwt: string; // the NATS user JWT
+  seed: string; // the NATS user seed
+  subject: string; // honk.u.<user>.d.<device id>
   name: string;
   pairedAt: number;
   push?: PushBody; // the subscription that the Mac knows

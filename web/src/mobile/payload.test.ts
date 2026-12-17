@@ -6,10 +6,13 @@ import { encodePayload, parsePayload, toBase64Url, type PairingPayload } from ".
 const good = (): PairingPayload => ({
   v: 1,
   u: "wss://example.invalid:443",
-  s: "honk.pair.abc_DEF-123",
+  s: "honk.u.joe-1.pair.abc_DEF-123",
   d: "dev_ID-1",
   x: "XB5U5EE3XZ774RGEMWRCAA35MCHOGWEX2MPPS4XQP52ISLFQ647RHUN5",
   p: toBase64Url(Uint8Array.from([4, ...new Uint8Array(64).fill(9)])),
+  n: "joe-1",
+  j: "eyJ0eXAiOiJKV1QifQ.eyJuYW1lIjoiam9lLTEifQ.c2ln",
+  e: "SU" + "A".repeat(56),
 });
 
 test("parsePayload round trips, also with white space", () => {
@@ -33,8 +36,19 @@ test("parsePayload rejects a bad code", () => {
   assert.throws(() => parsePayload(bad({ d: "a".repeat(65) })), /device id/);
   assert.throws(() => parsePayload(bad({ d: "" })), /"d"/);
   assert.throws(() => parsePayload(bad({ u: "nats://x:4222" })), /server/);
-  assert.throws(() => parsePayload(bad({ s: "honk.d.abc" })), /subject/);
-  assert.throws(() => parsePayload(bad({ s: "honk.pair." })), /subject/);
+  assert.throws(() => parsePayload(bad({ s: "honk.u.joe-1.d.abc" })), /subject/);
+  assert.throws(() => parsePayload(bad({ s: "honk.u.joe-1.pair." })), /subject/);
+  assert.throws(() => parsePayload(bad({ s: "honk.pair.abc" })), /subject/);
+  assert.throws(() => parsePayload(bad({ s: "honk.u.eve.pair.abc" })), /subject/);
+  assert.throws(() => parsePayload(bad({ n: "joe.1", s: "honk.u.joe.1.pair.abc" })), /user name/);
+  assert.throws(() => parsePayload(bad({ n: "Joe" })), /user name/);
+  assert.throws(() => parsePayload(bad({ n: ">" })), /user name/);
+  assert.throws(() => parsePayload(bad({ n: undefined })), /"n"/);
+  assert.throws(() => parsePayload(bad({ j: "not-a-jwt" })), /NATS user/);
+  assert.throws(() => parsePayload(bad({ j: undefined })), /"j"/);
+  assert.throws(() => parsePayload(bad({ e: "SU" + "A".repeat(55) })), /NATS key/);
+  assert.throws(() => parsePayload(bad({ e: "UA" + "A".repeat(56) })), /NATS key/);
+  assert.throws(() => parsePayload(bad({ e: undefined })), /"e"/);
   assert.throws(() => parsePayload(bad({ d: "a b" })), /device id/);
   assert.throws(() => parsePayload(bad({ d: undefined })), /"d"/);
   assert.throws(() => parsePayload(bad({ x: "XB5U5EE3" })), /bad key/);

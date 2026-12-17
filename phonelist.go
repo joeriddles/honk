@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,7 +18,7 @@ import (
 //     push.ok or push.error.
 //
 // After each poll, the Mac also publishes the snapshot, sealed with each
-// device key, on listSubject(id). The page subscribes while it is open.
+// device key, on the list subject of the device. The page subscribes while it is open.
 const (
 	typeList       = "list"
 	typeListNone   = "list.none"
@@ -33,9 +34,6 @@ const (
 
 	listConnectWait = 10 * time.Second
 )
-
-// listSubject is where the Mac publishes the snapshot for one device.
-func listSubject(id string) string { return deviceSubject(id) + ".list" }
 
 type listStack struct {
 	Number   int `json:"number"`
@@ -102,12 +100,20 @@ type lister struct {
 	changed     func()
 	connectWait time.Duration
 
-	syncMu sync.Mutex
-	subs   map[string]func() // device ID -> unsubscribe
+	syncMu sync.Mutex // one sync at a time
+	epoch  atomic.Int64
+	mu     sync.Mutex // guards subs
+	subs   map[string]listSub
+}
+
+// listSub is the subscription of one device, with the connection it uses.
+type listSub struct {
+	unsub func()
+	conn  int
 }
 
 func newLister(link *natsLink, store *deviceStore, source func() (listSnapshot, bool), changed func()) *lister {
-	return &lister{link: link, store: store, source: source, changed: changed, connectWait: listConnectWait, subs: map[string]func(){}}
+	return &lister{link: link, store: store, source: source, changed: changed, connectWait: listConnectWait, subs: map[string]listSub{}}
 }
 
 // Sync subscribes to the subject of each paired device and drops the
@@ -120,47 +126,112 @@ func (l *lister) Sync() {
 	go l.sync()
 }
 
+// Reset drops every subscription, so the next Sync subscribes again. honk
+// calls it when the NATS account changes. It does not wait for a Sync that
+// runs: that Sync stops at its next step.
+func (l *lister) Reset() {
+	if l == nil {
+		return
+	}
+	l.epoch.Add(1)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id, s := range l.subs {
+		s.unsub()
+		delete(l.subs, id)
+	}
+}
+
+// drop removes each subscription that match says to remove.
+func (l *lister) drop(match func(id string, s listSub) bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id, s := range l.subs {
+		if match(id, s) {
+			s.unsub()
+			delete(l.subs, id)
+		}
+	}
+}
+
 func (l *lister) sync() {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
+	epoch := l.epoch.Load()
 	devs, err := l.store.List()
 	if err != nil {
 		slog.Warn("list devices for the phone list", "err", err)
 	}
-	want := map[string]Device{}
+	ids := map[string]bool{}
 	for _, d := range devs {
-		want[d.ID] = d
+		ids[d.ID] = true
 	}
-	for id, unsub := range l.subs {
-		if _, ok := want[id]; !ok {
-			unsub()
-			delete(l.subs, id)
+	l.drop(func(id string, _ listSub) bool { return !ids[id] })
+	if len(devs) == 0 {
+		return
+	}
+	if !l.waitLink(epoch) {
+		if l.epoch.Load() == epoch {
+			slog.Warn("the phone list waits for a NATS link that is not open")
+		}
+		return
+	}
+	acct, conn, err := l.link.session()
+	if err != nil {
+		return
+	}
+	l.drop(func(_ string, s listSub) bool { return s.conn != conn })
+	var want []Device
+	for _, d := range devs {
+		if l.usable(acct, d) {
+			want = append(want, d)
+		} else {
+			l.drop(func(id string, _ listSub) bool { return id == d.ID })
 		}
 	}
-	if len(want) == 0 {
-		return
-	}
-	if !l.waitLink() {
-		slog.Warn("the phone list waits for a NATS link that is not open")
-		return
-	}
-	for id, d := range want {
-		if _, ok := l.subs[id]; ok {
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, d := range want {
+		if l.epoch.Load() != epoch {
+			return
+		}
+		if _, ok := l.subs[d.ID]; ok {
 			continue
 		}
-		unsub, err := l.link.Subscribe(deviceSubject(id), d.Key, func(env Envelope, reply Reply) { l.handle(d, env, reply) })
+		unsub, err := l.link.Subscribe(d.Subject, d.Key, func(env Envelope, reply Reply) { l.handle(d, env, reply) })
 		if err != nil {
-			slog.Warn("subscribe a phone", "device", id, "err", err)
+			slog.Warn("subscribe a phone", "device", d.ID, "err", err)
 			continue
 		}
-		l.subs[id] = unsub
+		if _, now, err := l.link.session(); err != nil || now != conn {
+			unsub()
+			return
+		}
+		l.subs[d.ID] = listSub{unsub, conn}
 	}
 }
 
-func (l *lister) waitLink() bool {
+// usable tells if the device has a subject under the user of the link. If
+// not, the phone cannot reach this Mac, so honk flags it for a new pairing.
+func (l *lister) usable(acct natsAccount, d Device) bool {
+	if acct.ownsDevice(d) {
+		return true
+	}
+	slog.Warn("a phone is paired under another NATS user", "device", d.ID, "subject", d.Subject)
+	if found, err := l.store.MarkNeedsRepair(d.ID); err != nil {
+		slog.Warn("flag a phone for a new pairing", "device", d.ID, "err", err)
+	} else if found && l.changed != nil {
+		l.changed()
+	}
+	return false
+}
+
+// waitLink waits for an open link. A Reset ends the wait.
+func (l *lister) waitLink(epoch int64) bool {
 	deadline := time.Now().Add(l.connectWait)
-	for {
-		if _, err := l.link.conn(); err == nil {
+	for l.epoch.Load() == epoch {
+		if _, _, err := l.link.session(); err == nil {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -168,6 +239,7 @@ func (l *lister) waitLink() bool {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	return false
 }
 
 func (l *lister) handle(d Device, env Envelope, reply Reply) {
@@ -215,7 +287,11 @@ func (l *lister) pushUpdate(d Device, env Envelope, reply Reply) {
 // Publish sends the snapshot to each paired phone. It does nothing when the
 // link is down, and it never opens the link.
 func (l *lister) Publish() {
-	if l == nil || !l.link.Connected() {
+	if l == nil {
+		return
+	}
+	acct, _, err := l.link.session()
+	if err != nil {
 		return
 	}
 	snap, ok := l.source()
@@ -227,7 +303,10 @@ func (l *lister) Publish() {
 		return
 	}
 	for _, d := range devs {
-		if err := l.link.Publish(listSubject(d.ID), d.Key, typeList, snap); err != nil {
+		if !l.usable(acct, d) {
+			continue
+		}
+		if err := l.link.Publish(d.Subject+".list", d.Key, typeList, snap); err != nil {
 			slog.Debug("publish the list", "device", d.ID, "err", err)
 		}
 	}

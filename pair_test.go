@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,7 +41,7 @@ func newPairEnv(t *testing.T) pairEnv {
 	t.Helper()
 	s := startNATS(t, 0)
 	mac, phone := testLink(s), testLink(s)
-	mac.acct.WS = testWS
+	mac.acct.ws = testWS
 	t.Cleanup(mac.Close)
 	t.Cleanup(phone.Close)
 	openLink(t, phone)
@@ -52,7 +53,7 @@ func newPairEnv(t *testing.T) pairEnv {
 		p.cancelLocked()
 		p.mu.Unlock()
 	})
-	return pairEnv{p: p, phone: phone, h: uiHandler(testHost, nil, nil, testStore(t), p), store: store, changes: n}
+	return pairEnv{p: p, phone: phone, h: uiHandler(testHost, nil, nil, testStore(t), p, nil), store: store, changes: n}
 }
 
 func (e pairEnv) newCode(t *testing.T) pairPayload {
@@ -212,7 +213,7 @@ func TestPairNewCodeAndSealedPair(t *testing.T) {
 	}
 	p := e.newCode(t)
 	vapid, _ := e.store.VAPID()
-	if p.V != 1 || p.U != testWS || p.P != vapid.Public || !nkeys.IsValidPublicCurveKey(p.X) || !strings.HasPrefix(p.S, "honk.pair.") || p.D == "" {
+	if p.V != 1 || p.N != testAcct.Name || string(p.J) != string(testAcct.JWT) || string(p.E) != string(testAcct.Seed) || p.U != testWS || p.P != vapid.Public || !nkeys.IsValidPublicCurveKey(p.X) || !strings.HasPrefix(p.S, testAcct.prefix()+".pair.") || p.D == "" {
 		t.Fatalf("payload = %+v", p)
 	}
 	if s := e.status(t); s.State != pairWaiting || s.Expires == 0 {
@@ -230,7 +231,7 @@ func TestPairNewCodeAndSealedPair(t *testing.T) {
 		t.Fatalf("devices = %+v, %v", devs, err)
 	}
 	d := devs[0]
-	if d.ID != p.D || d.Name != "Test Phone" || d.Subject != deviceSubject(p.D) || d.Push != okPush ||
+	if d.ID != p.D || d.Name != "Test Phone" || d.Subject != testAcct.deviceSubject(p.D) || d.Push != okPush ||
 		d.PairedAt.IsZero() || !bytes.Equal(d.Key, ph.key) {
 		t.Fatalf("device = %+v", d)
 	}
@@ -397,9 +398,9 @@ func TestPairWipesTheXkeyWhenTheCodeEnds(t *testing.T) {
 func TestPairWithoutAccount(t *testing.T) {
 	store := newDeviceStore(filepath.Join(t.TempDir(), "devices.json"))
 	p := newPairer(newNatsLink(natsAccount{}), store, func() {})
-	h := uiHandler(testHost, nil, nil, testStore(t), p)
+	h := uiHandler(testHost, nil, nil, testStore(t), p, nil)
 	w := do(t, h, "POST", "/api/pair", "", map[string]string{"Origin": "http://" + testHost})
-	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "no NATS account") {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "no NATS creds") {
 		t.Fatalf("POST: %d %s", w.Code, w.Body)
 	}
 	var s pairStatus
@@ -423,7 +424,7 @@ func TestPairRefusesAnEleventhPhone(t *testing.T) {
 func TestUnpairRemovesDeviceAndTellsLink(t *testing.T) {
 	e := newPairEnv(t)
 	for _, id := range []string{"a", "b"} {
-		e.store.Add(Device{ID: id, Name: id, Key: newDeviceKey(), Subject: deviceSubject(id)})
+		e.store.Add(Device{ID: id, Name: id, Key: newDeviceKey(), Subject: testAcct.deviceSubject(id)})
 	}
 	e.p.link.SetDevices(2)
 	waitFor(t, "connect", e.p.link.Connected)
@@ -475,7 +476,7 @@ func TestPairCodeFieldsFitPayloadTS(t *testing.T) {
 	if n := len(p.D); n < 1 || n > 64 || strings.Trim(p.D, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != "" {
 		t.Errorf("d = %q", p.D)
 	}
-	if strings.Trim(p.S, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") != "" || !strings.HasPrefix(p.S, "honk.pair.") {
+	if strings.Trim(p.S, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") != "" || !strings.HasPrefix(p.S, testAcct.prefix()+".pair.") {
 		t.Errorf("s = %q", p.S)
 	}
 }
@@ -487,7 +488,6 @@ func TestWSURL(t *testing.T) {
 	}{
 		{natsAccount{URL: "tls://connect.example.invalid:4222"}, "wss://connect.example.invalid"},
 		{natsAccount{URL: "tls://connect.example.invalid"}, "wss://connect.example.invalid"},
-		{natsAccount{URL: "tls://x:4222", WS: "wss://other.invalid:8443"}, "wss://other.invalid:8443"},
 		{natsAccount{URL: "wss://host.invalid"}, "wss://host.invalid"},
 		{natsAccount{URL: "nats://127.0.0.1:4222"}, ""},
 		{natsAccount{}, ""},
@@ -495,12 +495,6 @@ func TestWSURL(t *testing.T) {
 		if got := c.acct.wsURL(); got != c.want {
 			t.Errorf("wsURL(%+v) = %q, want %q", c.acct, got, c.want)
 		}
-	}
-	if u, ws := parseNATSURL("tls://a:4222 wss://b\n"); u != "tls://a:4222" || ws != "wss://b" {
-		t.Errorf("parseNATSURL = %q, %q", u, ws)
-	}
-	if u, ws := parseNATSURL(" tls://a\n"); u != "tls://a" || ws != "" {
-		t.Errorf("parseNATSURL = %q, %q", u, ws)
 	}
 }
 
@@ -546,5 +540,22 @@ func TestXkeyBoxMatchesSharedVector(t *testing.T) {
 	plain, err := mac.Open(box, v.PhonePublic)
 	if err != nil || string(plain) != v.Plaintext {
 		t.Fatalf("open = %q, %v", plain, err)
+	}
+}
+
+func TestPairRefusesCredsThatChangeDuringStart(t *testing.T) {
+	e := newPairEnv(t)
+	e.p.afterConnect = func() {
+		a := e.p.link.Account()
+		a.JWT = secret("another.jwt.sig")
+		e.p.link.SetAccount(a)
+		waitFor(t, "reconnect", e.p.link.Connected)
+	}
+	code, _, err := e.p.Start()
+	if !errors.Is(err, errChanged) || code != "" {
+		t.Fatalf("Start = %q, %v; want errChanged", code, err)
+	}
+	if e.p.cur != nil {
+		t.Fatal("a pairing runs with stale creds")
 	}
 }

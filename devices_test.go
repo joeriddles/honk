@@ -24,7 +24,7 @@ func testDevice(id string) Device {
 		Name:     "Test phone",
 		PairedAt: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
 		Key:      newDeviceKey(),
-		Subject:  "honk.dev." + id,
+		Subject:  testAcct.deviceSubject(id),
 		Push:     PushSubscription{Endpoint: "https://push.example.com/" + id, P256dh: "p256dh", Auth: "auth"},
 	}
 }

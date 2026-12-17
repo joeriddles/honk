@@ -5,7 +5,7 @@ import { withPush, fetchList, listSubject, samePush, sendPushUpdate, watchList, 
 import type { Paired } from "./store.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n) as Uint8Array<ArrayBuffer>;
-const paired: Paired = { deviceId: "d1", key: key(1), natsURL: "wss://example.invalid", subject: "honk.d.d1", name: "Phone", pairedAt: 0 };
+const paired: Paired = { deviceId: "d1", key: key(1), natsURL: "wss://example.invalid", user: "u1", jwt: "a.b.c", seed: "SU", subject: "honk.u.u1.d.d1", name: "Phone", pairedAt: 0 };
 const body = { v: 1, at: 7, count: 1, group_by_repo: false, prs: [{ repo: "a/b", number: 1, title: "T", url: "https://github.com/a/b/pull/1", kind: "review" }] };
 
 // macReply plays the Mac: it answers a request with the box that make gives.
@@ -33,7 +33,7 @@ test("fetchList seals a list request and reads the snapshot", async () => {
     return sealEnvelope(paired.key, "list", body);
   });
   const out = await fetchList(l, paired);
-  assert.equal(asked, "honk.d.d1 list");
+  assert.equal(asked, "honk.u.u1.d.d1 list");
   assert.ok(out.state === "live");
   assert.equal(out.list.count, 1);
 });
@@ -55,7 +55,7 @@ test("watchList reads published lists and drops the rest", async () => {
   const got: number[] = [];
   const stop = watchList(l, paired, (s) => got.push(s.count));
   assert.deepEqual(l.subjects, [listSubject(paired)]);
-  assert.equal(listSubject(paired), "honk.d.d1.list");
+  assert.equal(listSubject(paired), "honk.u.u1.d.d1.list");
   const [h] = l.handlers;
   h(await sealEnvelope(paired.key, "list", body));
   h(await sealEnvelope(key(9), "list", body));

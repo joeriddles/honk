@@ -27,7 +27,7 @@ func newListEnv(t *testing.T) *listEnv {
 	t.Cleanup(e.mac.Close)
 	t.Cleanup(e.phone.Close)
 	e.dev = testDevice("dev1")
-	e.dev.Subject = deviceSubject("dev1")
+	e.dev.Subject = testAcct.deviceSubject("dev1")
 	e.dev.NeedsRepair = true
 	if err := e.store.Add(e.dev); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func newListEnv(t *testing.T) *listEnv {
 func (e *listEnv) request(key []byte, typ string, body any) (Envelope, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
 	defer cancel()
-	return e.phone.Request(ctx, deviceSubject("dev1"), key, typ, body)
+	return e.phone.Request(ctx, testAcct.deviceSubject("dev1"), key, typ, body)
 }
 
 func sampleActions(now time.Time) []Action {
@@ -116,7 +116,7 @@ func TestListCapsRows(t *testing.T) {
 func TestPublishAfterPoll(t *testing.T) {
 	e := newListEnv(t)
 	got := make(chan Envelope, 2)
-	if _, err := e.phone.Subscribe(listSubject("dev1"), e.dev.Key, func(env Envelope, _ Reply) { got <- env }); err != nil {
+	if _, err := e.phone.Subscribe(testAcct.deviceSubject("dev1")+".list", e.dev.Key, func(env Envelope, _ Reply) { got <- env }); err != nil {
 		t.Fatal(err)
 	}
 	e.phone.nc.Flush()
@@ -234,5 +234,89 @@ func TestKindIconsMatchTheSharedVector(t *testing.T) {
 		if v[string(k)].Icon != icon {
 			t.Errorf("icon of %q = %q, vector says %q", k, icon, v[string(k)].Icon)
 		}
+	}
+}
+
+func TestSyncFlagsDevicesUnderAnotherUser(t *testing.T) {
+	e := newListEnv(t)
+	for id, subject := range map[string]string{"old": "honk.d.old", "other": "honk.u.eve.d.other"} {
+		d := testDevice(id)
+		d.Subject = subject
+		if err := e.store.Add(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.mac.SetDevices(3)
+	e.lister.sync()
+	devs, _ := e.store.List()
+	for _, d := range devs {
+		if d.ID != "dev1" && !d.NeedsRepair {
+			t.Errorf("device %s: NeedsRepair = false", d.ID)
+		}
+	}
+	if len(e.lister.subs) != 1 || e.lister.subs["dev1"].unsub == nil {
+		t.Fatalf("subs = %v, want dev1 only", e.lister.subs)
+	}
+	if e.changed.Load() == 0 {
+		t.Fatal("the menu did not learn that phones need a new pairing")
+	}
+}
+
+func TestPublishSkipsAndFlagsDevicesUnderAnotherUser(t *testing.T) {
+	e := newListEnv(t)
+	d := testDevice("old")
+	d.Subject = "honk.d.old"
+	if err := e.store.Add(d); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sn := buildListSnapshot(sampleActions(now), now, false)
+	e.snap.Store(&sn)
+	e.lister.Publish()
+	devs, _ := e.store.List()
+	for _, x := range devs {
+		if x.ID == "old" && !x.NeedsRepair {
+			t.Fatal("Publish did not flag the stranded device")
+		}
+	}
+}
+
+func TestSyncResubscribesAfterTheConnectionChanges(t *testing.T) {
+	e := newListEnv(t)
+	// The account swaps without a Reset, as when a Sync runs between the
+	// two steps of a change.
+	e.mac.SetAccount(e.mac.Account())
+	waitFor(t, "reconnect", e.mac.Connected)
+	e.lister.sync()
+	now := time.Now()
+	sn := buildListSnapshot(sampleActions(now), now, false)
+	e.snap.Store(&sn)
+	r, err := e.request(e.dev.Key, typeList, nil)
+	if err != nil || r.Type != typeList {
+		t.Fatalf("after a new connection: %+v, %v", r, err)
+	}
+}
+
+func TestResetDoesNotWaitForSync(t *testing.T) {
+	s := startNATS(t, 0)
+	mac := testLink(s) // closed: no device count, so the link never opens
+	store := testDevices(t)
+	if err := store.Add(testDevice("dev1")); err != nil {
+		t.Fatal(err)
+	}
+	l := newLister(mac, store, func() (listSnapshot, bool) { return listSnapshot{}, false }, nil)
+	l.connectWait = 30 * time.Second
+	done := make(chan struct{})
+	go func() { l.sync(); close(done) }()
+	time.Sleep(100 * time.Millisecond) // the sync now waits for the link
+	start := time.Now()
+	l.Reset()
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Reset took %s", d)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the Sync kept waiting after Reset")
 	}
 }

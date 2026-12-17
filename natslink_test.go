@@ -21,11 +21,19 @@ const (
 	testPass = "honk-test"
 )
 
+// testAcct is the account of the test links. Its name limits the test server.
+var testAcct = natsAccount{Name: "tester", JWT: secret("test.jwt.sig"), Seed: secret("SUTEST"), Creds: []byte("unused")}
+
+func (a natsAccount) at(serverURL string) natsAccount {
+	a.URL = serverURL
+	return a
+}
+
 // startNATS runs a server whose only user may publish and subscribe on
-// honk.>, like the creds of the shared account. A zero port picks one.
+// honk.>, like the creds of a user of the shared account. A zero port picks one.
 func startNATS(t *testing.T, port int) *server.Server {
 	t.Helper()
-	perm := &server.SubjectPermission{Allow: []string{"honk.>"}}
+	perm := &server.SubjectPermission{Allow: []string{"honk.u.tester.>"}}
 	s, err := server.NewServer(&server.Options{
 		Host:   "127.0.0.1",
 		Port:   port,
@@ -49,7 +57,7 @@ func startNATS(t *testing.T, port int) *server.Server {
 }
 
 func testLink(s *server.Server) *natsLink {
-	l := newNatsLink(natsAccount{URL: s.ClientURL(), Creds: []byte("unused")})
+	l := newNatsLink(testAcct.at(s.ClientURL()))
 	l.auth = nats.UserInfo(testUser, testPass)
 	l.reconnectWait = 50 * time.Millisecond
 	return l
@@ -87,19 +95,19 @@ func TestInboxPrefixUnderHonkPermission(t *testing.T) {
 		return nc
 	}
 	responder := connect()
-	if _, err := responder.Subscribe("honk.echo", func(m *nats.Msg) { m.Respond([]byte("pong")) }); err != nil {
+	if _, err := responder.Subscribe("honk.u.tester.echo", func(m *nats.Msg) { m.Respond([]byte("pong")) }); err != nil {
 		t.Fatal(err)
 	}
 	responder.Flush()
 
-	withPrefix := connect(nats.CustomInboxPrefix("honk._INBOX.abc"))
-	m, err := withPrefix.Request("honk.echo", []byte("ping"), 2*time.Second)
+	withPrefix := connect(nats.CustomInboxPrefix("honk.u.tester._INBOX.abc"))
+	m, err := withPrefix.Request("honk.u.tester.echo", []byte("ping"), 2*time.Second)
 	if err != nil || string(m.Data) != "pong" {
 		t.Fatalf("request with prefix = %v, %v", m, err)
 	}
 
 	plain := connect()
-	if _, err := plain.Request("honk.echo", []byte("ping"), 300*time.Millisecond); err == nil {
+	if _, err := plain.Request("honk.u.tester.echo", []byte("ping"), 300*time.Millisecond); err == nil {
 		t.Fatal("request with the default _INBOX prefix worked")
 	}
 }
@@ -127,7 +135,7 @@ func TestLinkOpensAndClosesWithDevices(t *testing.T) {
 	if l.Connected() {
 		t.Fatal("link stayed open with no device and no pairing")
 	}
-	if err := l.Publish("honk.x", newDeviceKey(), "t", nil); err != errLinkClosed {
+	if err := l.Publish("honk.u.tester.x", newDeviceKey(), "t", nil); err != errLinkClosed {
 		t.Fatalf("publish on a closed link = %v", err)
 	}
 }
@@ -153,7 +161,7 @@ func TestSealedRoundTrip(t *testing.T) {
 	openLink(t, phone)
 
 	key := newDeviceKey()
-	subject := deviceSubject("dev1")
+	subject := testAcct.deviceSubject("dev1")
 	type listReq struct{ Since int }
 	got := make(chan listReq, 1)
 	if _, err := mac.Subscribe(subject, key, func(e Envelope, reply Reply) {
@@ -193,7 +201,7 @@ func TestBadMessageIsDropped(t *testing.T) {
 	openLink(t, mac)
 
 	key := newDeviceKey()
-	subject := pairSubject()
+	subject := testAcct.pairSubject()
 	var mu sync.Mutex
 	var types []string
 	if _, err := mac.Subscribe(subject, key, func(e Envelope, _ Reply) {
@@ -243,7 +251,7 @@ func TestReconnectAfterServerRestart(t *testing.T) {
 
 	key := newDeviceKey()
 	got := make(chan string, 1)
-	if _, err := mac.Subscribe("honk.d.r", key, func(e Envelope, _ Reply) { got <- e.Type }); err != nil {
+	if _, err := mac.Subscribe(testAcct.deviceSubject("r"), key, func(e Envelope, _ Reply) { got <- e.Type }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -253,7 +261,7 @@ func TestReconnectAfterServerRestart(t *testing.T) {
 	startNATS(t, port)
 	waitFor(t, "reconnect", mac.Connected)
 
-	if err := mac.Publish("honk.d.r", key, "after", nil); err != nil {
+	if err := mac.Publish(testAcct.deviceSubject("r"), key, "after", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -281,7 +289,7 @@ func TestSetDoesNotWaitForTheServer(t *testing.T) {
 			t.Cleanup(func() { c.Close() })
 		}
 	}()
-	l := newNatsLink(natsAccount{URL: "nats://" + ln.Addr().String(), Creds: []byte("unused")})
+	l := newNatsLink(testAcct.at("nats://" + ln.Addr().String()))
 	l.auth = nats.UserInfo(testUser, testPass)
 
 	start := time.Now()
@@ -305,7 +313,7 @@ func TestReplayIsDropped(t *testing.T) {
 	openLink(t, other)
 
 	key := newDeviceKey()
-	subject := deviceSubject("rp")
+	subject := testAcct.deviceSubject("rp")
 	got := make(chan string, 4)
 	if _, err := mac.Subscribe(subject, key, func(e Envelope, _ Reply) { got <- e.Type }); err != nil {
 		t.Fatal(err)
@@ -337,7 +345,7 @@ func TestReplyGoesOnlyToAnInbox(t *testing.T) {
 	openLink(t, other)
 
 	key := newDeviceKey()
-	subject := deviceSubject("in")
+	subject := testAcct.deviceSubject("in")
 	errs := make(chan error, 1)
 	if _, err := mac.Subscribe(subject, key, func(_ Envelope, reply Reply) { errs <- reply("ok", nil) }); err != nil {
 		t.Fatal(err)
@@ -345,7 +353,7 @@ func TestReplyGoesOnlyToAnInbox(t *testing.T) {
 	mac.nc.Flush()
 
 	box, _ := sealEnvelope(key, "q", nil)
-	other.nc.PublishRequest(subject, deviceSubject("victim"), box)
+	other.nc.PublishRequest(subject, testAcct.deviceSubject("victim"), box)
 	select {
 	case err := <-errs:
 		if err == nil {

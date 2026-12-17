@@ -22,8 +22,10 @@ import (
 // web/src/mobile/payload.ts reads it, and testdata/pairing-vector.json
 // holds a sample that both sides test.
 //
-// The code holds no secret. The phone makes the device key and sends it in
-// an xkey box, as testdata/xkey-vector.json shows:
+// The code holds the NATS user of this Mac: the JWT, the seed and the user
+// name. Whoever sees the code can act as that user on the NATS account, so the
+// code lasts 2 minutes. It holds no device key. The phone makes the device key
+// and sends it in an xkey box, as testdata/xkey-vector.json shows:
 //   - The request is a NATS request on the pairing subject.
 //   - The payload is the xkey box of the envelope, sealed to the code's x.
 //   - The header pairFromHeader holds the phone's xkey public key.
@@ -36,13 +38,23 @@ const (
 // pairPayload is the JSON in a pairing code. The field order matters for
 // the shared test vector.
 type pairPayload struct {
-	V int    `json:"v"`
-	U string `json:"u"` // NATS WebSocket URL
-	S string `json:"s"` // pairing subject
-	D string `json:"d"` // device id
-	X string `json:"x"` // xkey public key of the code
-	P string `json:"p"` // VAPID public key
+	V int      `json:"v"`
+	U string   `json:"u"` // NATS WebSocket URL
+	S string   `json:"s"` // pairing subject, honk.u.<n>.pair.<token>
+	D string   `json:"d"` // device id
+	X string   `json:"x"` // xkey public key of the code
+	P string   `json:"p"` // VAPID public key
+	N string   `json:"n"` // NATS user name; the phone's subjects start with honk.u.<n>
+	J redacted `json:"j"` // NATS user JWT
+	E redacted `json:"e"` // NATS user seed
 }
+
+// redacted is a string that %v and logs do not show. JSON shows it in full,
+// since the pairing code must hold it.
+type redacted string
+
+func (redacted) Format(f fmt.State, _ rune) { fmt.Fprint(f, "[redacted]") }
+func (redacted) LogValue() slog.Value       { return slog.StringValue("[redacted]") }
 
 func (p pairPayload) code() (string, error) {
 	raw, err := json.Marshal(p)
@@ -70,8 +82,9 @@ const (
 )
 
 var (
-	errNoAccount = errors.New("this build of honk has no NATS account, so it cannot pair a phone")
+	errNoAccount = errors.New("honk has no NATS creds, so it cannot pair a phone. Import them in Settings, NATS")
 	errNoWS      = errors.New("honk cannot find the WebSocket address of its NATS account")
+	errChanged   = errors.New("the NATS creds changed while honk made the code. Try again")
 	errTooMany   = fmt.Errorf("%d phones are paired. Unpair one first", maxDevices)
 )
 
@@ -81,6 +94,7 @@ type pairing struct {
 	state   string
 	expires time.Time
 	name    string // of the paired phone, when done
+	acct    natsAccount
 	unsub   func()
 	timer   *time.Timer
 
@@ -122,9 +136,10 @@ type pairer struct {
 	// changed runs after the list of devices changes.
 	changed func()
 
-	window      time.Duration
-	connectWait time.Duration
-	now         func() time.Time
+	window       time.Duration
+	connectWait  time.Duration
+	now          func() time.Time
+	afterConnect func() // a test runs code here, between the connect and the code
 
 	startMu sync.Mutex // one Start at a time, since a start waits for the link
 	mu      sync.Mutex
@@ -139,12 +154,11 @@ func newPairer(link *natsLink, store *deviceStore, changed func()) *pairer {
 // Start begins a new pairing and cancels the one that runs. It gives the
 // code to show and the time the code ends.
 func (p *pairer) Start() (string, time.Time, error) {
-	acct := p.link.acct
-	if !acct.ok() {
+	first := p.link.Account()
+	if !first.ok() {
 		return "", time.Time{}, errNoAccount
 	}
-	ws := acct.wsURL()
-	if ws == "" {
+	if first.wsURL() == "" {
 		return "", time.Time{}, errNoWS
 	}
 	vapid, err := p.store.VAPID()
@@ -170,6 +184,21 @@ func (p *pairer) Start() (string, time.Time, error) {
 		p.link.SetPairing(false)
 		return "", time.Time{}, errors.New("honk cannot reach NATS")
 	}
+	if p.afterConnect != nil {
+		p.afterConnect()
+	}
+	// The code comes from the account of the open connection, so it never
+	// holds creds that the link no longer uses.
+	acct, conn, err := p.link.session()
+	if err != nil || !acct.sameUser(first) {
+		p.link.SetPairing(false)
+		return "", time.Time{}, errChanged
+	}
+	ws := acct.wsURL()
+	if ws == "" {
+		p.link.SetPairing(false)
+		return "", time.Time{}, errNoWS
+	}
 
 	kp, err := nkeys.CreateCurveKeys()
 	if err != nil {
@@ -182,7 +211,8 @@ func (p *pairer) Start() (string, time.Time, error) {
 		p.link.SetPairing(false)
 		return "", time.Time{}, err
 	}
-	payload := pairPayload{V: pairVersion, U: ws, S: pairSubject(), D: newDeviceID(), X: pub, P: vapid.Public}
+	payload := pairPayload{V: pairVersion, U: ws, S: acct.pairSubject(), D: newDeviceID(), X: pub, P: vapid.Public,
+		N: acct.Name, J: redacted(acct.JWT), E: redacted(acct.Seed)}
 	code, err := payload.code()
 	if err != nil {
 		kp.Wipe()
@@ -193,7 +223,7 @@ func (p *pairer) Start() (string, time.Time, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.gen++
-	cur := &pairing{gen: p.gen, state: pairWaiting, expires: p.now().Add(p.window), kp: kp}
+	cur := &pairing{gen: p.gen, state: pairWaiting, expires: p.now().Add(p.window), kp: kp, acct: acct}
 	unsub, err := p.link.SubscribeRaw(payload.S, cur.open, func(env Envelope, respond func([]byte) error) {
 		p.receive(cur, payload.D, env, respond)
 	})
@@ -201,6 +231,12 @@ func (p *pairer) Start() (string, time.Time, error) {
 		kp.Wipe()
 		p.link.SetPairing(false)
 		return "", time.Time{}, err
+	}
+	if _, now, err := p.link.session(); err != nil || now != conn {
+		unsub()
+		kp.Wipe()
+		p.link.SetPairing(false)
+		return "", time.Time{}, errChanged
 	}
 	cur.unsub = unsub
 	cur.timer = time.AfterFunc(p.window, func() {
@@ -238,6 +274,16 @@ func (p *pairer) cancelLocked() {
 	}
 	p.cur.wipe()
 	p.cur = nil
+}
+
+// Reset drops the running pairing and lets the link close when no device is
+// paired. honk calls it when the NATS account changes, since the code names
+// the old account.
+func (p *pairer) Reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cancelLocked()
+	p.link.SetPairing(false)
 }
 
 // finishLocked ends the window with state and lets the link close when no
@@ -300,7 +346,7 @@ func (p *pairer) receive(c *pairing, id string, env Envelope, respond func([]byt
 		p.mu.Unlock()
 		return
 	}
-	err = p.save(Device{ID: id, Name: req.Name, PairedAt: p.now(), Key: key, Subject: deviceSubject(id), Push: req.Push})
+	err = p.save(Device{ID: id, Name: req.Name, PairedAt: p.now(), Key: key, Subject: c.acct.deviceSubject(id), Push: req.Push})
 	if err != nil {
 		slog.Warn("save paired device", "err", err)
 		p.mu.Unlock()
@@ -400,7 +446,7 @@ type pairStatus struct {
 }
 
 func (p *pairer) status() pairStatus {
-	s := pairStatus{Account: p.link.acct.ok(), PagesURL: vapidSubject, State: pairIdle}
+	s := pairStatus{Account: p.link.Account().ok(), PagesURL: vapidSubject, State: pairIdle}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cur != nil {

@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { deviceName, isIos, startStep, type Env } from "./flow.ts";
 
 const env = (o: Partial<Env> = {}): Env => ({
-  hasAccount: true,
   supported: true,
   ios: false,
   installed: false,
@@ -26,10 +25,6 @@ test("denied, unsupported and paired", () => {
   assert.equal(startStep(env({ permission: "denied" })), "denied");
   assert.equal(startStep(env({ supported: false })), "unsupported");
   assert.equal(startStep(env({ paired: true, ios: true })), "paired");
-});
-
-test("a build without creds stops first", () => {
-  assert.equal(startStep(env({ hasAccount: false, ios: true })), "noaccount");
 });
 
 test("device detection", () => {

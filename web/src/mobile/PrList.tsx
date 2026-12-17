@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchList, samePush, sendPushUpdate, watchList, type Link, type Outcome } from "./listlink.ts";
 import { isNewer, listLines, readCache, safeURL, setBadge, updatedText, type ListSnapshot, type Line } from "./list.ts";
+import { PlainError } from "./errors.ts";
 import { currentPush, openLink } from "./pairing.ts";
 import { loadList, saveList, updatePush, type Paired, type PushBody } from "./store.ts";
 
@@ -21,6 +22,8 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
   const [list, setList] = useState<ListSnapshot>();
   const [status, setStatus] = useState<Status>("loading");
   const [now, setNow] = useState(Date.now());
+  // problem is a message that only a new pairing fixes. It replaces the status.
+  const [problem, setProblem] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -50,11 +53,16 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
     const start = async () => {
       const mine = ++run;
       setStatus("loading");
+      setProblem("");
       let l: Link;
       try {
-        l = await openLink(paired.natsURL);
+        l = await openLink(paired);
       } catch (e) {
         console.error("connect for the list", e);
+        if (e instanceof PlainError) {
+          if (alive && mine === run) setProblem(e.message);
+          return;
+        }
         if (alive && mine === run) setStatus("offline");
         return;
       }
@@ -109,9 +117,15 @@ export function PrList({ paired, onPush }: { paired: Paired; onPush: (push: Push
 
   return (
     <>
-      <p className="muted status" role="status">
-        {statusText(status, list, now)}
-      </p>
+      {problem ? (
+        <p className="err" role="alert">
+          {problem}
+        </p>
+      ) : (
+        <p className="muted status" role="status">
+          {statusText(status, list, now)}
+        </p>
+      )}
       {list && <Rows list={list} now={now} />}
     </>
   );

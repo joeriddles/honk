@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { setBadge } from "./list.ts";
 import { explain } from "./errors.ts";
 import { deviceName, isIos, startStep, type Step } from "./flow.ts";
-import { hasAccount, pair, subscribePush, unsubscribePush } from "./pairing.ts";
+import { pair, subscribePush, unsubscribePush } from "./pairing.ts";
 import { parsePayload, type PairingPayload } from "./payload.ts";
 import { PrList } from "./PrList.tsx";
 import { Scanner } from "./Scanner.tsx";
@@ -34,7 +34,6 @@ export function App() {
   const lock = useRef(false);
 
   const env = (p: boolean) => ({
-    hasAccount,
     supported: supported(),
     ios,
     installed: installed(),
@@ -135,8 +134,6 @@ export function App() {
       <h1>🪿 honk</h1>
       {step === undefined && <p className="muted">Loading…</p>}
       {notice && <p className="muted">{notice}</p>}
-
-      {step === "noaccount" && <p>This build has no NATS account. Build the app with the creds, then try again.</p>}
 
       {step === "unsupported" && <p>This browser cannot receive honks. Try Chrome, or Safari on iOS 16.4 or later.</p>}
 

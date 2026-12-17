@@ -25,6 +25,7 @@ type tray struct {
 	state  *State
 	sounds *Sounds
 	link   *natsLink
+	nats   *natsConfig
 	pair   *pairer
 	push   *pusher
 	lists  *lister
@@ -79,12 +80,24 @@ func (t *tray) onReady() {
 		slog.Warn("write sounds", "err", err)
 	}
 	store := newDeviceStore(devicesPath())
-	t.link = startLink(store)
+	t.nats = newNatsConfig(newCredStore(), t.settings.NATSURL, func(u string) {
+		t.change(func(s *Settings) { s.NATSURL = u }, false)
+	})
+	t.link = startLink(store, natsAccount{URL: t.settings.NATSURL})
+	t.nats.link = t.link
 	t.lists = newLister(t.link, store, t.listSnapshot, t.renderPhones)
 	t.pair = newPairer(t.link, store, func() {
 		t.renderPhones()
 		t.lists.Sync()
 	})
+	t.nats.reset = func() {
+		t.pair.Reset()
+		t.lists.Reset()
+	}
+	t.nats.changed = func() {
+		t.renderPhones()
+		t.lists.Sync()
+	}
 	t.push = newPusher(store, t.renderPhones)
 	t.lists.Sync()
 
@@ -145,6 +158,9 @@ func (t *tray) onReady() {
 		}
 	}()
 
+	// The Keychain may ask the user to allow the read, so it must not hold
+	// up the menu.
+	go t.nats.Load()
 	go t.loop()
 	go t.updateLoop()
 }
@@ -153,7 +169,7 @@ func (t *tray) onReady() {
 // at path. Both pages share the server, so they share one origin.
 func (t *tray) openUI(path string) {
 	if t.uiURL == "" {
-		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair)
+		u, err := startUI(t.prList, t.graphInput, t.edits, t.pair, t.nats)
 		if err != nil {
 			slog.Warn("start ui", "err", err)
 			return

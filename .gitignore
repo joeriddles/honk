@@ -17,5 +17,5 @@ web/node_modules/
 # recordings
 /media
 
-# NATS account, built in with -tags natscreds
+# Old local NATS files. honk now keeps creds in the Keychain.
 /natscreds/

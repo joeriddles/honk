@@ -49,24 +49,15 @@ Click **Open Graph** in the menu.
 
 ## The phone link
 
-A build can carry the shared NATS account for the phone PWA. Put the user creds in `natscreds/honk.creds` and the server URL in `natscreds/honk.url`. Neither file is in git. A `tls://` URL gives the phone the `wss://` address on port 443. For another WebSocket address, add it after the URL in `honk.url`, separated by a space. Then build with the `natscreds` tag:
+The phone link runs over a shared NATS account on Synadia Cloud. Each user has their own NATS user, and a user can publish and subscribe only under `honk.u.<name>.>`. Ask whoever runs your honk NATS account for a user. They send you a creds file. A user name uses lowercase letters, digits and `-`.
 
-```bash
-go build -tags natscreds -o honk .
-```
+Import the file in **Settings → NATS…**. Pick the file or paste its content. honk keeps the creds in the macOS Keychain, and not in `config.json`. The server defaults to `tls://connect.ngs.global`. Change it on the same page. honk gives the phone the `wss://` address of that server.
 
-`task app` and `task build` add the tag when `natscreds/honk.creds` exists. Without the files, honk never opens a NATS connection. It opens one only while you pair a phone or when a phone is paired.
+**Remove creds** closes the link. A new import reconnects it. A phone that paired under another user must pair again.
 
-The phone app bundles the same creds. Put them in `web/.env.mobile.local` as `VITE_HONK_NATS_CREDS`. Use double quotes and keep the real line breaks of the creds file:
+Unpairing removes the phone from honk. It does not revoke the NATS user. For a lost phone, ask for the user to be revoked, then import the new creds.
 
-```
-VITE_HONK_NATS_CREDS="-----BEGIN NATS USER JWT-----
-...
-------END USER NKEY SEED------
-"
-```
-
-Git ignores that file. Then run `npm --prefix web run build:mobile`. A build without the value shows "This build has no NATS account".
+The pairing code holds your NATS user, so keep it private. It works for 2 minutes. honk opens a NATS connection only while you pair a phone or when a phone is paired.
 
 ## Claude Code
 

@@ -24,6 +24,7 @@ type Settings struct {
 	ExcludeOrgs   []string `json:"exclude_orgs"`
 	AutoUpdate    bool     `json:"auto_update"`
 	GroupByRepo   bool     `json:"group_by_repo"`
+	NATSURL       string   `json:"nats_url"` // the NATS server; the creds are in the Keychain
 }
 
 func DefaultSettings() Settings {
@@ -35,6 +36,7 @@ func DefaultSettings() Settings {
 		WorkEnd:       18,
 		StaleDays:     60,
 		AutoUpdate:    true,
+		NATSURL:       defaultNATSURL,
 	}
 }
 
@@ -96,6 +98,9 @@ func (s Settings) clean() Settings {
 		}
 	}
 	s.ExcludeOrgs = orgs
+	if s.NATSURL = strings.TrimSpace(s.NATSURL); s.NATSURL == "" {
+		s.NATSURL = d.NATSURL
+	}
 	return s
 }
 
