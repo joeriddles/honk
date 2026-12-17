@@ -27,6 +27,7 @@ type tray struct {
 	link   *natsLink
 	pair   *pairer
 	push   *pusher
+	lists  *lister
 	phones [phoneSlots]*phoneSlot
 
 	mu        sync.Mutex
@@ -79,8 +80,13 @@ func (t *tray) onReady() {
 	}
 	store := newDeviceStore(devicesPath())
 	t.link = startLink(store)
-	t.pair = newPairer(t.link, store, t.renderPhones)
+	t.lists = newLister(t.link, store, t.listSnapshot, t.renderPhones)
+	t.pair = newPairer(t.link, store, func() {
+		t.renderPhones()
+		t.lists.Sync()
+	})
 	t.push = newPusher(store, t.renderPhones)
+	t.lists.Sync()
 
 	for i := range t.rows {
 		r := &row{item: systray.AddMenuItem("", "")}
@@ -185,6 +191,18 @@ func (t *tray) prList(ctx context.Context, includeIdle, refresh bool) (PRList, e
 	return buildPRList(snap, time.Now(), t.settingsNow().Options(), includeIdle, seen), nil
 }
 
+// listSnapshot is the menu list for phones. It reads the last poll and never
+// starts one.
+func (t *tray) listSnapshot() (listSnapshot, bool) {
+	t.mu.Lock()
+	as, at, byRepo := t.actions, t.shownAt, t.settings.GroupByRepo
+	t.mu.Unlock()
+	if at.IsZero() {
+		return listSnapshot{}, false
+	}
+	return buildListSnapshot(as, at, byRepo), true
+}
+
 // graphInput is what the graph page shows: the last snapshot and the
 // dependency graph. It does not poll.
 func (t *tray) graphInput() graphInput {
@@ -271,6 +289,7 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 
 	slog.Info("poll", "user", snap.Me, "actions", len(actions), "new", len(fresh), "remind", remind, "rate_left", snap.RateRemaining)
 	t.render(actions, now)
+	go t.lists.Publish()
 	t.renderOrgs()
 	t.status.SetTitle(fmt.Sprintf("@%s · checked %s", snap.Me, now.Format("15:04")))
 	go t.readDeps(githubDeps{c}, snap)
@@ -280,9 +299,9 @@ func (t *tray) poll(ctx context.Context, c *Client) error {
 	switch {
 	case muted:
 	case len(fresh) > 0:
-		t.alert(fresh, len(actions), false, s.Options())
+		t.alert(fresh, len(actions), false, s.Options(), now)
 	case remind:
-		t.alert(actions, len(actions), true, s.Options())
+		t.alert(actions, len(actions), true, s.Options(), now)
 	}
 	return nil
 }
@@ -337,7 +356,7 @@ func (t *tray) depGraph() DepGraph {
 // alert makes one sound, one notification and one push to each phone for a
 // batch of actions. A honk wins over a chirp. waiting counts all PRs that
 // wait on you.
-func (t *tray) alert(as []Action, waiting int, reminder bool, opt Options) {
+func (t *tray) alert(as []Action, waiting int, reminder bool, opt Options, at time.Time) {
 	honk := false
 	for _, a := range as {
 		if a.Honks(opt) {
@@ -353,7 +372,7 @@ func (t *tray) alert(as []Action, waiting int, reminder bool, opt Options) {
 		}
 	}
 	go Notify(as, reminder)
-	t.push.Push(as, waiting, reminder, honk)
+	t.push.PushAt(as, waiting, reminder, honk, at)
 }
 
 func (t *tray) fail(err error) {
@@ -390,6 +409,7 @@ func (t *tray) rerender() {
 	t.mu.Unlock()
 	if !now.IsZero() {
 		t.render(as, now)
+		go t.lists.Publish() // a changed setting changes the list
 	}
 }
 

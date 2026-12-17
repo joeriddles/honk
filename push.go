@@ -102,10 +102,17 @@ func newPusher(store *deviceStore, changed func()) *pusher {
 // Push sends the alert to each paired phone in the background. A honk is
 // urgent. A chirp or a reminder is not.
 func (p *pusher) Push(as []Action, waiting int, reminder, honk bool) {
+	if p != nil {
+		p.PushAt(as, waiting, reminder, honk, p.now())
+	}
+}
+
+// PushAt is Push with the snapshot time of the poll that made the alert. The
+// payload's at is this time, the same value as the list's at.
+func (p *pusher) PushAt(as []Action, waiting int, reminder, honk bool, now time.Time) {
 	if p == nil || len(as) == 0 {
 		return
 	}
-	now := p.now()
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()

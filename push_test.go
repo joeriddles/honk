@@ -348,3 +348,25 @@ func TestPushHostAndStripURL(t *testing.T) {
 		t.Errorf("error holds the URL: %v", stripURL(err))
 	}
 }
+
+func TestPushAtIsTheSnapshotTime(t *testing.T) {
+	e := newPushEnv(t, "a")
+	var msg []byte
+	e.p.send = func(_ context.Context, m []byte, _ PushSubscription, _ *webpush.Options) (*http.Response, error) {
+		e.mu.Lock()
+		msg = m
+		e.mu.Unlock()
+		return respond(201, nil), nil
+	}
+	e.p.now = func() time.Time { return time.Unix(1700009999, 0) } // later than the poll
+	poll := time.Unix(1700000000, 0)
+	e.p.PushAt(pushActions(1), 1, false, true, poll)
+	e.p.Wait()
+	var got pushPayload
+	if err := json.Unmarshal(msg, &got); err != nil || got.At != poll.Unix() {
+		t.Fatalf("at = %d, want %d (%v)", got.At, poll.Unix(), err)
+	}
+	if sn := buildListSnapshot(pushActions(1), poll, false); sn.At != got.At {
+		t.Fatalf("list at %d differs from push at %d", sn.At, got.At)
+	}
+}

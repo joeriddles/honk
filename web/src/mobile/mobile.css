@@ -45,3 +45,81 @@ body {
 .err {
   color: #e03131;
 }
+
+.status {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.foot {
+  margin-top: 1.5rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.foot button.link {
+  font-size: inherit;
+}
+.empty {
+  text-align: center;
+}
+.prs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.prs .sec {
+  margin: 1.25rem 0 0.35rem;
+  font-weight: 600;
+}
+.prs .repo,
+.prs .stack {
+  margin: 0.6rem 0 0.2rem;
+  font-size: 0.85rem;
+  color: #868e96;
+}
+.prs .stack.in {
+  padding-left: 0.5rem;
+}
+.prs .pr a,
+.prs .pr .pl {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid rgba(134, 142, 150, 0.25);
+  color: inherit;
+  text-decoration: none;
+}
+.prs .pr.in1 a,
+.prs .pr.in1 .pl {
+  padding-left: 0.5rem;
+}
+.prs .pr.in2 a,
+.prs .pr.in2 .pl {
+  padding-left: 1.4rem;
+}
+.prs .ic {
+  flex: none;
+}
+.prs .tx {
+  flex: 1;
+  min-width: 0;
+}
+.prs .ti {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.prs .su {
+  display: block;
+  font-size: 0.8rem;
+  color: #868e96;
+}
+.prs .mk {
+  flex: none;
+  text-align: right;
+  font-size: 0.8rem;
+  color: #868e96;
+}
+.prs .ag {
+  display: block;
+}

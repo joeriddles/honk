@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { setBadge } from "./list.ts";
 import { explain } from "./errors.ts";
 import { deviceName, isIos, startStep, type Step } from "./flow.ts";
 import { hasAccount, pair, subscribePush, unsubscribePush } from "./pairing.ts";
 import { parsePayload, type PairingPayload } from "./payload.ts";
+import { PrList } from "./PrList.tsx";
 import { Scanner } from "./Scanner.tsx";
-import { clearPaired, loadPaired, type Paired } from "./store.ts";
+import { clearList, clearPaired, loadPaired, type Paired } from "./store.ts";
 import "./mobile.css";
 
 type Nav = Navigator & { standalone?: boolean };
@@ -115,7 +117,10 @@ export function App() {
     guard("", async () => {
       await unsubscribePush().catch((e) => console.error("unsubscribe", e));
       await clearPaired();
+      // The list unmounts first, so a late save cannot bring the cache back.
       setPaired(undefined);
+      await clearList().catch(() => {});
+      void setBadge(0);
       setStep(startStep(env(false)));
     });
 
@@ -234,8 +239,9 @@ export function App() {
 
       {step === "paired" && paired && (
         <>
-          <p>Paired with your Mac as {paired.name}. Honks will arrive as notifications.</p>
-          <p>
+          <PrList paired={paired} onPush={(push) => setPaired((p) => p && { ...p, push })} />
+          <p className="muted foot">
+            Paired with your Mac as {paired.name}.{" "}
             <button className="link" onClick={unpairHere} disabled={!!busy}>
               Forget this pairing on the phone
             </button>

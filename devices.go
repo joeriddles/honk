@@ -272,6 +272,24 @@ func (s *deviceStore) MarkNeedsRepair(id string) (bool, error) {
 	return true, s.save(f)
 }
 
+// UpdatePush replaces the push subscription of a device and clears
+// NeedsRepair. It reports if the device exists.
+func (s *deviceStore) UpdatePush(id string, sub PushSubscription) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(f.Devices, func(o Device) bool { return o.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	f.Devices[i].Push = sub
+	f.Devices[i].NeedsRepair = false
+	return true, s.save(f)
+}
+
 // newDeviceKey makes a random AES-256 key for one device.
 func newDeviceKey() secret { return randomBytes(32) }
 

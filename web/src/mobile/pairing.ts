@@ -2,8 +2,9 @@ import { credsAuthenticator, headers, wsconnect } from "@nats-io/nats-core";
 import { openEnvelope } from "./envelope.ts";
 import { deviceSubject, fromBase64Url, toBase64Url, type PairingPayload } from "./payload.ts";
 import { PlainError } from "./errors.ts";
+import type { Link } from "./listlink.ts";
 import { buildPairRequest, pairFromHeader } from "./xkey.ts";
-import { savePaired, type Paired } from "./store.ts";
+import { savePaired, type Paired, type PushBody } from "./store.ts";
 import { sameBytes, withTimeout } from "./util.ts";
 
 // The Mac answers a good pair request with this envelope type, sealed with
@@ -28,7 +29,36 @@ export async function unsubscribePush(): Promise<void> {
   await (await reg?.pushManager.getSubscription())?.unsubscribe();
 }
 
-export type PushBody = { endpoint: string; p256dh: string; auth: string };
+// currentPush gives this phone's push subscription, or null when it has none.
+export async function currentPush(): Promise<PushBody | null> {
+  const sub = await (await readyWorker()).pushManager.getSubscription();
+  return sub ? pushBody(sub) : null;
+}
+
+// openLink connects the page to NATS for the list. It reconnects on its own
+// while the page is open.
+export async function openLink(url: string): Promise<Link> {
+  if (!creds) throw new PlainError("This build has no NATS account.");
+  const nc = await wsconnect({
+    servers: url,
+    authenticator: credsAuthenticator(new TextEncoder().encode(creds)),
+    inboxPrefix: "honk._INBOX." + toBase64Url(crypto.getRandomValues(new Uint8Array(9))),
+    name: "honk-pwa",
+  });
+  return {
+    request: async (subject, data, timeout) => (await nc.request(subject, data, { timeout })).data,
+    subscribe: (subject, onData) => {
+      const sub = nc.subscribe(subject, {
+        callback: (err, msg) => {
+          if (!err) onData(msg.data);
+        },
+      });
+      return () => sub.unsubscribe();
+    },
+    close: () => nc.close().then(() => {}),
+  };
+}
+
 
 export function pushBody(sub: PushSubscription): PushBody {
   const j = sub.toJSON();
@@ -75,6 +105,7 @@ export async function pair(p: PairingPayload, sub: PushSubscription, name: strin
     subject: deviceSubject(p.d),
     name,
     pairedAt: Date.now(),
+    push: pushBody(sub),
   };
   await savePaired(paired);
   return paired;

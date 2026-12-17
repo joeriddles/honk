@@ -329,12 +329,8 @@ func (p *pairer) save(d Device) error {
 
 // check validates the request and gives the name to store.
 func (r pairRequest) check() (string, error) {
-	u, err := url.Parse(r.Push.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(r.Push.Endpoint) > 2048 {
-		return "", errors.New("bad push endpoint")
-	}
-	if !b64Size(r.Push.P256dh, 65) || !b64Size(r.Push.Auth, 16) {
-		return "", errors.New("bad push keys")
+	if err := r.Push.check(); err != nil {
+		return "", err
 	}
 	name := strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) {
@@ -350,6 +346,18 @@ func (r pairRequest) check() (string, error) {
 		name = string([]rune(name)[:64])
 	}
 	return name, nil
+}
+
+// check refuses a subscription that the push libraries cannot use.
+func (s PushSubscription) check() error {
+	u, err := url.Parse(s.Endpoint)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(s.Endpoint) > 2048 {
+		return errors.New("bad push endpoint")
+	}
+	if !b64Size(s.P256dh, 65) || !b64Size(s.Auth, 16) {
+		return errors.New("bad push keys")
+	}
+	return nil
 }
 
 func b64Size(s string, n int) bool {
