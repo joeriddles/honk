@@ -1,3 +1,4 @@
+import gooseIcon from "./honk.svg";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { age, clock } from "./age.ts";
 import { Loading } from "./Loading.tsx";
@@ -32,7 +33,7 @@ type PRList = {
 
 type Group = {
   id: string;
-  icon: string;
+  icon: React.ReactNode;
   title: string;
   hint: string;
   items: PRItem[];
@@ -48,7 +49,7 @@ function groups(l: PRList): Group[] {
   const other = l.your_other_prs;
   const merge = l.your_prs.filter((it) => it.action === "merge");
   return [
-    { id: "waiting", icon: "🪿", title: "Waiting on you", hint: "Someone waits on your review or answer", items: l.waiting_on_you, incoming: true },
+    { id: "waiting", icon: <img src={gooseIcon} alt="" style={{ width: "1em", verticalAlign: "-.15em" }} />, title: "Waiting on you", hint: "Someone waits on your review or answer", items: l.waiting_on_you, incoming: true },
     { id: "fix", icon: "🛠️", title: "Needs a fix", hint: "Fix a conflict, the tests or the review", items: l.your_prs.filter((it) => it.action !== "merge") },
     { id: "approved", icon: "✅", title: "Approved", hint: "Merge it, or wait on CI", items: [...merge, ...other.filter((it) => !it.draft && it.approved)], approvedTitle: true },
     { id: "review", icon: "⏳", title: "In review", hint: "Waits on reviewers", items: other.filter((it) => !it.draft && !it.approved) },
@@ -99,7 +100,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <h1>🪿 honk</h1>
+        <h1><img src={gooseIcon} alt="" style={{ width: "1.25em", verticalAlign: "-.25em" }} /> honk</h1>
         {list && <span className="me">@{list.me}</span>}
         <nav className="tabs">
           <a className="tab on" href="/">

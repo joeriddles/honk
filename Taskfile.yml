@@ -63,10 +63,10 @@ tasks:
     cmds:
       - ./honk -test-sound
 
-  # The app icon: the goose emoji from the system font, drawn by tools/icon.swift.
+  # Regenerate the artwork with node tools/icons.mjs.
   # It is made at build time, so the repo holds no emoji art.
   icon:
-    sources: [tools/icon.swift]
+    sources: [tools/icon.swift, icons/app.png]
     generates: [honk.icns]
     cmds:
       - rm -rf honk.iconset && mkdir honk.iconset
