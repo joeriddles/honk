@@ -13,12 +13,25 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 )
 
 // The pairing code is "honk1." + base64url(JSON), without padding.
 // web/src/mobile/payload.ts reads it, and testdata/pairing-vector.json
 // holds a sample that both sides test.
-const pairCodePrefix = "honk1."
+//
+// The code holds no secret. The phone makes the device key and sends it in
+// an xkey box, as testdata/xkey-vector.json shows:
+//   - The request is a NATS request on the pairing subject.
+//   - The payload is the xkey box of the envelope, sealed to the code's x.
+//   - The header pairFromHeader holds the phone's xkey public key.
+const (
+	pairCodePrefix = "honk1."
+	pairVersion    = 1
+	pairFromHeader = "Honk-Xkey"
+)
 
 // pairPayload is the JSON in a pairing code. The field order matters for
 // the shared test vector.
@@ -27,7 +40,7 @@ type pairPayload struct {
 	U string `json:"u"` // NATS WebSocket URL
 	S string `json:"s"` // pairing subject
 	D string `json:"d"` // device id
-	K string `json:"k"` // device key, base64url
+	X string `json:"x"` // xkey public key of the code
 	P string `json:"p"` // VAPID public key
 }
 
@@ -44,6 +57,8 @@ const (
 	pairConnectWait = 10 * time.Second
 	maxDevices      = 10
 	maxPairBody     = 4 << 10
+	deviceKeySize   = 32
+	xkeyNonceSize   = 24
 )
 
 // Pairing states. The page shows them.
@@ -68,6 +83,36 @@ type pairing struct {
 	name    string // of the paired phone, when done
 	unsub   func()
 	timer   *time.Timer
+
+	keyMu sync.Mutex // the xkey is not safe for an open that runs with a wipe
+	kp    nkeys.KeyPair
+}
+
+// open opens a pair request box that the phone sealed to the xkey of the
+// code. The box nonce names the box for the replay check.
+func (c *pairing) open(m *nats.Msg) (Envelope, string, error) {
+	from := m.Header.Get(pairFromHeader)
+	if from == "" || len(m.Data) > maxPairBody {
+		return Envelope{}, "", errors.New("not a pair request")
+	}
+	c.keyMu.Lock()
+	raw, err := c.kp.Open(m.Data, from)
+	c.keyMu.Unlock()
+	if err != nil {
+		return Envelope{}, "", err
+	}
+	env, err := decodeEnvelope(raw)
+	if err != nil {
+		return Envelope{}, "", err
+	}
+	return env, string(m.Data[len(nkeys.XKeyVersionV1) : len(nkeys.XKeyVersionV1)+xkeyNonceSize]), nil
+}
+
+// wipe drops the private xkey. The code does not work after it.
+func (c *pairing) wipe() {
+	c.keyMu.Lock()
+	defer c.keyMu.Unlock()
+	c.kp.Wipe()
 }
 
 // pairer runs the pairing of phones. Only one pairing runs at a time.
@@ -126,10 +171,21 @@ func (p *pairer) Start() (string, time.Time, error) {
 		return "", time.Time{}, errors.New("honk cannot reach NATS")
 	}
 
-	key := newDeviceKey()
-	payload := pairPayload{V: 1, U: ws, S: pairSubject(), D: newDeviceID(), K: base64.RawURLEncoding.EncodeToString(key), P: vapid.Public}
+	kp, err := nkeys.CreateCurveKeys()
+	if err != nil {
+		p.link.SetPairing(false)
+		return "", time.Time{}, err
+	}
+	pub, err := kp.PublicKey()
+	if err != nil {
+		kp.Wipe()
+		p.link.SetPairing(false)
+		return "", time.Time{}, err
+	}
+	payload := pairPayload{V: pairVersion, U: ws, S: pairSubject(), D: newDeviceID(), X: pub, P: vapid.Public}
 	code, err := payload.code()
 	if err != nil {
+		kp.Wipe()
 		p.link.SetPairing(false)
 		return "", time.Time{}, err
 	}
@@ -137,11 +193,12 @@ func (p *pairer) Start() (string, time.Time, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.gen++
-	cur := &pairing{gen: p.gen, state: pairWaiting, expires: p.now().Add(p.window)}
-	unsub, err := p.link.Subscribe(payload.S, key, func(env Envelope, reply Reply) {
-		p.receive(cur, payload.D, key, env, reply)
+	cur := &pairing{gen: p.gen, state: pairWaiting, expires: p.now().Add(p.window), kp: kp}
+	unsub, err := p.link.SubscribeRaw(payload.S, cur.open, func(env Envelope, respond func([]byte) error) {
+		p.receive(cur, payload.D, env, respond)
 	})
 	if err != nil {
+		kp.Wipe()
 		p.link.SetPairing(false)
 		return "", time.Time{}, err
 	}
@@ -179,6 +236,7 @@ func (p *pairer) cancelLocked() {
 	if p.cur.unsub != nil {
 		p.cur.unsub()
 	}
+	p.cur.wipe()
 	p.cur = nil
 }
 
@@ -193,6 +251,7 @@ func (p *pairer) finishLocked(state string) {
 		c.unsub()
 		c.unsub = nil
 	}
+	c.wipe()
 	c.state = state
 	p.link.SetPairing(false)
 }
@@ -200,19 +259,36 @@ func (p *pairer) finishLocked(state string) {
 type pairRequest struct {
 	Name string           `json:"name"`
 	Push PushSubscription `json:"push"`
+	Key  string           `json:"key"` // device key, base64url, made by the phone
 }
 
-// receive handles one message that opened with the device key. A bad
-// request gets pair.error, and the window stays open.
-func (p *pairer) receive(c *pairing, id string, key []byte, env Envelope, reply Reply) {
+// receive handles one message that opened with the xkey of the code. A bad
+// request gets pair.error, and the window stays open. A request with a bad
+// key gets no reply, since honk has no key to seal it with.
+func (p *pairer) receive(c *pairing, id string, env Envelope, respond func([]byte) error) {
 	if env.Type != "pair" {
 		return
 	}
 	var req pairRequest
-	err := json.Unmarshal(env.Body, &req)
-	if err == nil {
-		req.Name, err = req.check()
+	if err := json.Unmarshal(env.Body, &req); err != nil {
+		slog.Info("pair request refused", "err", err)
+		return
 	}
+	key, err := base64.RawURLEncoding.DecodeString(req.Key)
+	if err != nil || len(key) != deviceKeySize {
+		slog.Info("pair request refused", "err", "bad device key")
+		return
+	}
+	reply := func(typ string, body any) {
+		box, err := sealEnvelope(key, typ, body)
+		if err == nil {
+			err = respond(box)
+		}
+		if err != nil {
+			slog.Debug("pair reply", "err", err)
+		}
+	}
+	req.Name, err = req.check()
 	if err != nil {
 		slog.Info("pair request refused", "err", err)
 		reply("pair.error", nil)

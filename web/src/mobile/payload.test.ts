@@ -8,7 +8,7 @@ const good = (): PairingPayload => ({
   u: "wss://example.invalid:443",
   s: "honk.pair.abc_DEF-123",
   d: "dev_ID-1",
-  k: toBase64Url(new Uint8Array(32).fill(7)),
+  x: "XB5U5EE3XZ774RGEMWRCAA35MCHOGWEX2MPPS4XQP52ISLFQ647RHUN5",
   p: toBase64Url(Uint8Array.from([4, ...new Uint8Array(64).fill(9)])),
 });
 
@@ -37,9 +37,17 @@ test("parsePayload rejects a bad code", () => {
   assert.throws(() => parsePayload(bad({ s: "honk.pair." })), /subject/);
   assert.throws(() => parsePayload(bad({ d: "a b" })), /device id/);
   assert.throws(() => parsePayload(bad({ d: undefined })), /"d"/);
-  assert.throws(() => parsePayload(bad({ k: toBase64Url(new Uint8Array(16)) })), /device key/);
+  assert.throws(() => parsePayload(bad({ x: "XB5U5EE3" })), /bad key/);
+  assert.throws(() => parsePayload(bad({ x: "S" + good().x.slice(1) })), /bad key/);
+  assert.throws(() => parsePayload(bad({ x: undefined })), /"x"/);
   assert.throws(() => parsePayload(bad({ p: toBase64Url(new Uint8Array(65)) })), /push key/);
   assert.throws(() => parsePayload(bad({ p: "short" })), /push key/);
+});
+
+test("a code with a device key and no xkey is invalid", () => {
+  const { x: _x, ...rest } = good();
+  const old = { ...rest, k: toBase64Url(new Uint8Array(32).fill(7)) };
+  assert.throws(() => parsePayload(encodePayload(old as unknown as PairingPayload)), /"x"/);
 });
 
 test("ws is fine for the local machine only", () => {

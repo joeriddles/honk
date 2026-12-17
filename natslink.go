@@ -240,6 +240,33 @@ type Reply func(typ string, body any) error
 // before is dropped and logged at debug level, without its payload. A reply
 // goes only to a subject under inboxPrefix. The returned func unsubscribes.
 func (l *natsLink) Subscribe(subject string, key []byte, handle func(Envelope, Reply)) (func(), error) {
+	open := func(m *nats.Msg) (Envelope, string, error) {
+		if len(m.Data) < nonceSize {
+			return Envelope{}, "", errors.New("box too short")
+		}
+		env, err := openEnvelope(key, m.Data)
+		return env, string(m.Data[:nonceSize]), err
+	}
+	return l.SubscribeRaw(subject, open, func(env Envelope, respond func([]byte) error) {
+		handle(env, func(typ string, body any) error {
+			box, err := sealEnvelope(key, typ, body)
+			if err != nil {
+				return err
+			}
+			return respond(box)
+		})
+	})
+}
+
+// opener opens one message. It gives the envelope and the box nonce, which
+// names the box for the replay check.
+type opener func(m *nats.Msg) (env Envelope, nonce string, err error)
+
+// SubscribeRaw is Subscribe for a message that does not open with one AES
+// key. open does the decryption. SubscribeRaw drops a message that open
+// refuses or that has a nonce it saw in the window, and gives handle a func
+// that sends a box to the reply subject, if it is under inboxPrefix.
+func (l *natsLink) SubscribeRaw(subject string, open opener, handle func(Envelope, func(box []byte) error)) (func(), error) {
 	nc, err := l.conn()
 	if err != nil {
 		return nil, err
@@ -248,21 +275,17 @@ func (l *natsLink) Subscribe(subject string, key []byte, handle func(Envelope, R
 	// does not need a lock.
 	seen := map[string]time.Time{}
 	sub, err := nc.Subscribe(subject, func(m *nats.Msg) {
-		env, err := openEnvelope(key, m.Data)
+		env, nonce, err := open(m)
 		if err == nil {
-			err = checkReplay(seen, m.Data, time.Now())
+			err = checkReplay(seen, nonce, time.Now())
 		}
 		if err != nil {
 			slog.Debug("drop nats message", "subject", m.Subject, "err", err)
 			return
 		}
-		handle(env, func(typ string, body any) error {
+		handle(env, func(box []byte) error {
 			if !strings.HasPrefix(m.Reply, inboxPrefix) {
 				return fmt.Errorf("reply subject %q is not an inbox", m.Reply)
-			}
-			box, err := sealEnvelope(key, typ, body)
-			if err != nil {
-				return err
 			}
 			return m.Respond(box)
 		})
@@ -303,15 +326,14 @@ func (l *natsLink) Request(ctx context.Context, subject string, key []byte, typ 
 	return openEnvelope(key, m.Data)
 }
 
-// checkReplay drops a box it saw in the last maxSkew. The GCM nonce is
-// random per box, so it names the box.
-func checkReplay(seen map[string]time.Time, box []byte, now time.Time) error {
+// checkReplay drops a box it saw in the last maxSkew. The nonce is random per
+// box, so it names the box.
+func checkReplay(seen map[string]time.Time, nonce string, now time.Time) error {
 	for k, t := range seen {
 		if now.Sub(t) > 2*maxSkew {
 			delete(seen, k)
 		}
 	}
-	nonce := string(box[:nonceSize])
 	if _, ok := seen[nonce]; ok {
 		return errors.New("replayed message")
 	}
@@ -340,6 +362,12 @@ func openEnvelope(key, box []byte) (Envelope, error) {
 	if err != nil {
 		return Envelope{}, err
 	}
+	return decodeEnvelope(raw)
+}
+
+// decodeEnvelope reads the JSON of an opened box and checks the version and
+// the time.
+func decodeEnvelope(raw []byte) (Envelope, error) {
 	var env Envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return Envelope{}, err

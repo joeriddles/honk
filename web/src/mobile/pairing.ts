@@ -1,12 +1,13 @@
-import { credsAuthenticator, wsconnect } from "@nats-io/nats-core";
-import { sealEnvelope, openEnvelope } from "./envelope.ts";
+import { credsAuthenticator, headers, wsconnect } from "@nats-io/nats-core";
+import { openEnvelope } from "./envelope.ts";
 import { deviceSubject, fromBase64Url, toBase64Url, type PairingPayload } from "./payload.ts";
 import { PlainError } from "./errors.ts";
+import { buildPairRequest, pairFromHeader } from "./xkey.ts";
 import { savePaired, type Paired } from "./store.ts";
 import { sameBytes, withTimeout } from "./util.ts";
 
-// The Mac answers a good pair request with this envelope type.
-export const pairType = "pair";
+// The Mac answers a good pair request with this envelope type, sealed with
+// the device key that the phone made.
 export const pairOkType = "pair.ok";
 
 // The shared account's creds are public by design (overview, section 6). The
@@ -45,12 +46,14 @@ export async function subscribePush(p: PairingPayload): Promise<PushSubscription
   return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
 }
 
-// pair sends the subscription on the pairing subject and waits for pair.ok.
+// pair sends the subscription and a new device key on the pairing subject,
+// sealed to the code's xkey, and waits for pair.ok.
 // It stores the device when the Mac accepts.
 export async function pair(p: PairingPayload, sub: PushSubscription, name: string): Promise<Paired> {
   if (!creds) throw new PlainError("This build has no NATS account.");
-  const key = fromBase64Url(p.k);
-  const box = await sealEnvelope(key, pairType, { name, push: pushBody(sub) });
+  const { box, from, deviceKey: key } = buildPairRequest(p.x, { name, push: pushBody(sub) });
+  const hdrs = headers();
+  hdrs.set(pairFromHeader, from);
   const nc = await wsconnect({
     servers: p.u,
     authenticator: credsAuthenticator(new TextEncoder().encode(creds)),
@@ -59,7 +62,7 @@ export async function pair(p: PairingPayload, sub: PushSubscription, name: strin
     reconnect: false,
   });
   try {
-    const reply = await nc.request(p.s, box, { timeout: 15_000 });
+    const reply = await nc.request(p.s, box, { timeout: 15_000, headers: hdrs });
     const env = await openEnvelope(key, reply.data as Uint8Array<ArrayBuffer>);
     if (env.type !== pairOkType) throw new PlainError("The Mac did not accept the pairing.");
   } finally {

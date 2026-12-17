@@ -6,17 +6,18 @@
 //   u  the NATS WebSocket URL, ws:// or wss://
 //   s  the pairing subject, "honk.pair.<token>"
 //   d  the device id, base64url
-//   k  the device key, base64url, 32 bytes (AES-256-GCM)
+//   x  the xkey public key of this code, "X" + 55 base32 characters
 //   p  the VAPID public key, base64url, 65 bytes (an uncompressed P-256 point)
-// The device subject is "honk.d." + d. The shared NATS creds are not in the
-// payload, since the PWA bundles them.
+// The code holds no secret. The phone makes the device key and seals it to x
+// (see xkey.ts). The device subject is "honk.d." + d. The shared NATS creds
+// are not in the payload, since the PWA bundles them.
 
 export type PairingPayload = {
   v: 1;
   u: string;
   s: string;
   d: string;
-  k: string;
+  x: string;
   p: string;
 };
 
@@ -87,18 +88,14 @@ export function parsePayload(text: string): PairingPayload {
   }
   const d = str("d");
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(d)) throw new Error("The pairing code has a bad device id.");
-  const k = str("k");
+  const x = str("x");
+  if (!/^X[A-Z2-7]{55}$/.test(x)) throw new Error("The pairing code has a bad key.");
   const p = str("p");
-  try {
-    if (fromBase64Url(k).length !== 32) throw 0;
-  } catch {
-    throw new Error("The pairing code has a bad device key.");
-  }
   try {
     const pub = fromBase64Url(p);
     if (pub.length !== 65 || pub[0] !== 4) throw 0;
   } catch {
     throw new Error("The pairing code has a bad push key.");
   }
-  return { v: 1, u, s, d, k, p };
+  return { v: 1, u, s, d, x, p };
 }
