@@ -8,7 +8,6 @@ honk.iconset/
 web/dist/
 web/dist-mobile/
 web/.env.mobile.local
-web/mobile-public/icon-*.png
 web/node_modules/
 
 # OS

@@ -131,7 +131,20 @@ export function App() {
 
   return (
     <main className="m">
-      <h1>🪿 honk</h1>
+      <h1>
+        <svg className="goose" viewBox="0 0 64 64" aria-hidden="true">
+          <clipPath id="goose-tile">
+            <rect width="64" height="64" rx="12" />
+          </clipPath>
+          <g clipPath="url(#goose-tile)">
+            <path fill="#446ac4" d="M0 0h64v64H0z" />
+            <path fill="#fff9ef" d="M21 19C25 9 48-7 64 7V51Q60 59 59 64H37C42 54 59 42 54 34Q50 28 43 33Q36 38 25 39Z" />
+            <path fill="#ff721f" d="M21 19 3.5 22Q-1 24 3 26.5L20 30 8 43Q6 47 10.5 46L25.5 39 29 29Z" />
+            <circle cx="32" cy="18" r="3.6" fill="#171415" />
+          </g>
+        </svg>
+        honk
+      </h1>
       {step === undefined && <p className="muted">Loading…</p>}
       {notice && <p className="muted">{notice}</p>}
 

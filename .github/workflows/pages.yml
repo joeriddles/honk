@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", "tools/icon.swift", ".github/workflows/pages.yml"]
+    paths: ["web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -17,8 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    # tools/icon.swift draws the goose with the Apple Color Emoji font, so the job runs on macOS.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
